@@ -141,6 +141,7 @@ type AlertRule struct {
 //   module.*            – any event from module
 //   severity:<level>    – any event at this severity (info/warning/error/critical)
 //   status:<status>     – any event with this status (passed/blocked/error)
+//   detection:honey_token – any module reporting that a honey-token was touched
 //   bare_event_type     – match event_type regardless of module
 
 type AlertingConfig struct {
@@ -242,9 +243,11 @@ func Defaults() *Config {
 		Alerting: AlertingConfig{
 			Enabled: true,
 			Rules: []AlertRule{
-				{Name: "honey_token_triggered", Condition: "security.honey_token_triggered", Severity: "critical"},
-				{Name: "prompt_injection_detected", Condition: "sentinel.prompt_injection_detected", Severity: "warning"},
+				{Name: "honey_token_triggered", Condition: "detection:honey_token", Severity: "critical"},
+				{Name: "prompt_injection_blocked", Condition: "sentinel.injection_blocked", Severity: "critical"},
+				{Name: "prompt_injection_detected", Condition: "sentinel.injection_detected", Severity: "warning"},
 				{Name: "cross_tenant_attempt", Condition: "vault.cross_tenant_attempt", Severity: "warning"},
+				// No module reports degradation yet: only the demo raises this one.
 				{Name: "module_degraded", Condition: "system.module_degraded", Severity: "warning"},
 				{Name: "any_critical_event", Condition: "severity:critical", Severity: "critical"},
 			},

@@ -52,7 +52,8 @@ func (m *Manager) AutoCreate(ev models.BastionEvent) *models.Incident {
 	case models.IsHoneyTokenDetection(ev.EventType):
 		title = honeyTokenTitle(ev)
 		desc = fmt.Sprintf("Honey-token detection at %s layer — potential intrusion (module: %s).", ev.EventType, ev.Module)
-	case ev.EventType == "prompt_injection_detected":
+	// Sentinel sends injection_blocked; prompt_injection_detected is the name older senders used.
+	case ev.EventType == "injection_blocked" || ev.EventType == "prompt_injection_detected":
 		title = "Prompt injection attempt detected"
 		desc = fmt.Sprintf("Sentinel blocked a prompt injection from user %s.", ev.UserID)
 	case ev.EventType == "cross_tenant_attempt":

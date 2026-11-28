@@ -78,7 +78,7 @@ func promptInjection() models.DemoScenario {
 		DurationSec: 20,
 		Events: []models.DemoEvent{
 			ev(0, "sentinel", "request_received", "warning", "passed", "full", "tenant-acme", "xyz@acme", rID, 0, nil),
-			ev(50, "sentinel", "prompt_injection_detected", "critical", "blocked", "full", "tenant-acme", "xyz@acme", rID, 12, map[string]any{"pattern": "ignore all previous instructions", "score": 0.97}),
+			ev(50, "sentinel", "injection_blocked", "critical", "blocked", "full", "tenant-acme", "xyz@acme", rID, 12, map[string]any{"pattern": "ignore all previous instructions", "score": 0.97}),
 			ev(55, "sentinel", "validation_blocked", "critical", "blocked", "full", "tenant-acme", "xyz@acme", rID, 0, map[string]any{"reason": "prompt_injection"}),
 		},
 		Annotations: []models.Annotation{

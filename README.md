@@ -111,6 +111,14 @@ Storage defaults to in-memory (PoC mode); set `storage.postgresql_url` to enable
 - Tracker's own reports (`incident_created`, `honey_token_alert`, `lineage_completed` from module `tracker`) come
   back to it over NATS. They are recorded and shown, but not added to traces or run through detection and alerting.
 
+#### Alert rules
+
+A rule's `condition` is `module.event_type` (either side may be `*`), a bare event type, `severity:<level>`,
+`status:<word>`, or `detection:honey_token`. The shipped rules cover blocked and flagged prompt injections,
+honey-token detections from any module and cross-tenant attempts; `module_degraded` is raised only by the demo.
+If you copied an earlier configuration, update it: `security.honey_token_triggered` and
+`sentinel.prompt_injection_detected` match nothing the modules send.
+
 #### Trace retention
 
 | Setting | Default | Notes |

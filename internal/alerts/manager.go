@@ -157,7 +157,11 @@ func (m *Manager) ruleByName(name string) *config.AlertRule {
 //	severity:<level>    — any event at this severity
 //	status:<status>     — any event with this status
 //	bare_event_type     — match event_type regardless of module (no dot)
+//	detection:honey_token — any module reporting that a honey-token was touched
 func matches(cond string, ev models.BastionEvent) bool {
+	if cond == "detection:honey_token" {
+		return models.IsHoneyTokenDetection(ev.EventType)
+	}
 	// severity:<level>
 	if rest, ok := strings.CutPrefix(cond, "severity:"); ok {
 		return ev.Severity == rest
