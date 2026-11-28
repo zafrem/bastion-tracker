@@ -15,8 +15,14 @@ type StoreStats struct {
 	EventsWritten int // since start
 	Traces        int
 	LineageTraces int
-	Incidents     map[string]int    // status → count
-	Alerts        map[[2]string]int // {status, severity} → count
+
+	TraceCapacity         int               // most traces held at once
+	TracesExpired         int               // removed for age, since start
+	TracesEvictedForSpace int               // removed to stay within capacity, since start
+	SpansDropped          int               // not stored because their trace was full, since start
+	LineageDropped        int               // likewise for lineage entries
+	Incidents             map[string]int    // status → count
+	Alerts                map[[2]string]int // {status, severity} → count
 }
 
 // MonitorStats describes the pipeline monitor.
@@ -51,6 +57,9 @@ var (
 	storeTotal  = desc("tracker_store_events_written_total", "Events written to the store since start.")
 	storeTraces = desc("tracker_store_traces", "Traces held in memory.")
 	storeLine   = desc("tracker_store_lineage_traces", "Traces with chunk lineage held in memory.")
+	traceCap    = desc("tracker_store_trace_capacity", "Most traces held at once.")
+	traceGone   = desc("tracker_store_traces_evicted_total", "Traces removed from memory, by reason: age or capacity.", "reason")
+	traceCut    = desc("tracker_store_trace_items_dropped_total", "Spans and lineage entries not stored because their trace was full.", "kind")
 	incidents   = desc("tracker_incidents", "Incidents held, by status.", "status")
 	alertsByS   = desc("tracker_alerts", "Alerts held, by status and severity.", "status", "severity")
 	activeAl    = desc("tracker_active_alerts", "Alerts that are firing: not yet acknowledged or resolved.")
@@ -74,7 +83,8 @@ type stateCollector struct{ src Sources }
 func NewStateCollector(src Sources) prometheus.Collector { return stateCollector{src} }
 
 func (c stateCollector) Describe(ch chan<- *prometheus.Desc) {
-	for _, d := range []*prometheus.Desc{buildInfo, storeEvents, storeCap, storeTotal, storeTraces, storeLine, incidents,
+	for _, d := range []*prometheus.Desc{buildInfo, storeEvents, storeCap, storeTotal, storeTraces, storeLine,
+		traceCap, traceGone, traceCut, incidents,
 		alertsByS, activeAl, monSessions, monPending, monOldest, natsUp, natsReconn, natsRecv, natsDropped, natsPending} {
 		ch <- d
 	}
@@ -97,6 +107,11 @@ func (c stateCollector) Collect(ch chan<- prometheus.Metric) {
 		counter(storeTotal, float64(s.EventsWritten))
 		gauge(storeTraces, float64(s.Traces))
 		gauge(storeLine, float64(s.LineageTraces))
+		gauge(traceCap, float64(s.TraceCapacity))
+		counter(traceGone, float64(s.TracesExpired), "age")
+		counter(traceGone, float64(s.TracesEvictedForSpace), "capacity")
+		counter(traceCut, float64(s.SpansDropped), "span")
+		counter(traceCut, float64(s.LineageDropped), "lineage")
 		for status, n := range s.Incidents {
 			gauge(incidents, float64(n), status)
 		}

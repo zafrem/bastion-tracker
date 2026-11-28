@@ -481,6 +481,7 @@ components:
         total_ms: { type: integer, format: int64 }
         status: { type: string, enum: [in_progress, passed, blocked, error] }
         spans: { type: array, items: { $ref: "#/components/schemas/Span" } }
+        dropped_spans: { type: integer, description: "Spans left out because the trace reached 500" }
     TracesResponse:
       type: object
       properties:

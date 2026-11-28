@@ -49,7 +49,7 @@ the port is taken); `expose_on_rest` also serves `/v1/metrics` on the public RES
 | APIs | `http_requests_total`, `http_request_duration_seconds`, `http_requests_in_flight`, `grpc_requests_total`, `grpc_request_duration_seconds`, `panics_total` |
 | Security | `alerts_fired_total`, `alerts`, `active_alerts`, `incidents`, `incidents_created_total`, `honey_token_triggers_total`, `anomalies_total`, `logins_total` |
 | Delivery | `notifications_total`, `websocket_connections`, `websocket_broadcasts_total`, `broadcast_dropped_total` |
-| State | `store_events`, `store_event_capacity`, `store_events_written_total`, `store_traces`, `store_lineage_traces`, `monitor_sessions`, `monitor_pending_checkpoints`, `monitor_oldest_pending_checkpoint_seconds`, `build_info` |
+| State | `store_events`, `store_event_capacity`, `store_events_written_total`, `store_traces`, `store_trace_capacity`, `store_traces_evicted_total`, `store_trace_items_dropped_total`, `store_lineage_traces`, `monitor_sessions`, `monitor_pending_checkpoints`, `monitor_oldest_pending_checkpoint_seconds`, `build_info` |
 
 Standard `go_*` and `process_*` metrics are included (`process_*` on Linux).
 
@@ -59,8 +59,8 @@ limited number of distinct values (24, 200 and 12); anything beyond that, or mal
 ## What this does not cover
 
 - **State is in memory.** A restart empties events, traces, alerts and incidents, and resets counters.
-- **Traces and lineage are never expired**, so memory grows with traffic. `TrackerTracesAccumulating` and
-  `TrackerMemoryHigh` warn about it; they do not fix it.
+- **Not every in-memory structure is bounded.** Traces and lineage are (see the Tracker README); alerts,
+  incidents and the per-user and per-tenant history of the anomaly detectors are not. `TrackerMemoryHigh` warns.
 - **Events sent while NATS or Tracker is down are lost** (core NATS does not keep them).
 - **NATS server and host metrics** need their own exporters (for example `prometheus-nats-exporter`).
 - **Logs** are plain text on stdout; collection and search are not set up here.

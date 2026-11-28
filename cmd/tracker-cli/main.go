@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -72,6 +73,15 @@ func main() {
 	}
 }
 
+// expiryInterval is how often inactive traces are removed while no events arrive.
+const expiryInterval = time.Minute
+
+// retention converts storage.retention_days to a duration; 0 or less means no age limit.
+func retention(days int) time.Duration {
+	const century = 36500 // longer is no limit in practice, and much longer would overflow
+	return time.Duration(max(0, min(days, century))) * 24 * time.Hour
+}
+
 // buildNotifiers constructs per-channel notifiers from configuration.
 func buildNotifiers(cfg *config.AlertingConfig) map[string]notify.Notifier {
 	notifiers := make(map[string]notify.Notifier)
@@ -110,7 +120,8 @@ func buildComponents(cfg *config.Config) (
 	*monitor.Manager,
 	*anomaly.Detector,
 ) {
-	s := store.New(cfg.Storage.MaxEventsMemory)
+	s := store.New(cfg.Storage.MaxEventsMemory,
+		store.WithTraceRetention(retention(cfg.Storage.RetentionDays), cfg.Storage.MaxTraces))
 	h := hub.New(cfg.Realtime.BufferSize)
 	notifiers := buildNotifiers(&cfg.Alerting)
 	al := alerts.New(cfg.Alerting.Rules, s, notifiers)
@@ -267,6 +278,7 @@ func runServer(cmd *cobra.Command, args []string) error {
 	}
 
 	go al.StartBackgroundTasks(ctx)
+	go s.RunExpiry(ctx, expiryInterval)
 
 	errCh := make(chan error, 3)
 	go func() { errCh <- restSrv.Start(ctx) }()
@@ -338,6 +350,7 @@ func runDemoServer(cmd *cobra.Command, args []string) error {
 	defer cancel()
 
 	go al.StartBackgroundTasks(ctx)
+	go s.RunExpiry(ctx, expiryInterval)
 
 	errCh := make(chan error, 1)
 	go func() { errCh <- restSrv.Start(ctx) }()

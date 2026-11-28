@@ -16,6 +16,7 @@ func sources() metrics.Sources {
 		Version: "test",
 		Store: func() metrics.StoreStats {
 			return metrics.StoreStats{Events: 3, EventCapacity: 10, EventsWritten: 3,
+				TraceCapacity: 20, TracesExpired: 5, TracesEvictedForSpace: 6, SpansDropped: 8,
 				Incidents: map[string]int{"open": 2}, Alerts: map[[2]string]int{{"firing", "critical"}: 4, {"resolved", "critical"}: 9}}
 		},
 		Monitor: func() metrics.MonitorStats {
@@ -45,6 +46,10 @@ func TestServer_ServesStateOnItsOwnPort(t *testing.T) {
 	_ = res.Body.Close()
 	for _, want := range []string{
 		`tracker_store_events 3`,
+		`tracker_store_trace_capacity 20`,
+		`tracker_store_traces_evicted_total{reason="age"} 5`,
+		`tracker_store_traces_evicted_total{reason="capacity"} 6`,
+		`tracker_store_trace_items_dropped_total{kind="span"} 8`,
 		`tracker_active_alerts 4`,
 		`tracker_alerts{severity="critical",status="resolved"} 9`,
 		`tracker_incidents{status="open"} 2`,

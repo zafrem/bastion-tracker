@@ -101,6 +101,18 @@ runs on `server.rest_port`.)
 
 Storage defaults to in-memory (PoC mode); set `storage.postgresql_url` to enable PostgreSQL.
 
+#### Trace retention
+
+| Setting | Default | Notes |
+|---|---|---|
+| `storage.max_traces_memory` | `50000` | Most traces held. When full, the one inactive longest is removed |
+| `storage.retention_days` | `30` | A trace is removed after this long without activity (`0` = no age limit) |
+
+A trace and its lineage are removed together; both are then gone from the API (`404`, or `found: false`). Age is
+measured from when Tracker last received something for the trace, not from event timestamps. One trace keeps at
+most 500 spans and 500 lineage entries; the rest are counted in `dropped_spans`, and the trace's status and
+duration are still updated. With steady traffic the count limit is usually reached long before the age limit.
+
 #### Security settings
 
 | Setting | Default | Notes |

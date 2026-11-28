@@ -2,6 +2,9 @@
 package store
 
 import (
+	"cmp"
+	"container/list"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -18,35 +21,49 @@ type Store struct {
 	head      int // next write position
 	count     int // total written
 
-	traces    map[string]*models.Trace
+	// Traces and their lineage, bounded by count and age (see retention.go).
+	traces       map[string]*list.Element // trace ID → element of activity
+	activity     *list.List               // *traceRecord, least recently active first
+	maxTraces    int
+	maxAge       time.Duration
+	traceCount   int // records that have a trace
+	lineageCount int // records that have lineage
+	// Since start:
+	expired, evicted, spansDropped, lineageDropped int
+
 	incidents map[string]*models.Incident
 	alerts    map[string]*models.Alert
 	tokens    map[string]*models.HoneyToken
 	triggers  map[string][]models.HoneyTokenTrigger // token_id → triggers
 
-	// MR-05-003: chunk lineage — trace_id → ordered list of retrieved chunks
-	lineage map[string][]models.ChunkLineageEntry
+	now func() time.Time // replaced in tests
 
 	// Login audit trail — last 10 000 entries (ring-style via slice cap)
 	loginAudit []models.LoginAuditEvent
 }
 
 // New creates a Store with the given ring-buffer capacity.
-func New(maxEvents int) *Store {
+func New(maxEvents int, opts ...Option) *Store {
 	if maxEvents <= 0 {
 		maxEvents = 10000
 	}
-	return &Store{
+	s := &Store{
 		events:     make([]models.BastionEvent, maxEvents),
 		maxEvents:  maxEvents,
-		traces:     make(map[string]*models.Trace),
+		traces:     make(map[string]*list.Element),
+		activity:   list.New(),
+		maxTraces:  DefaultMaxTraces,
 		incidents:  make(map[string]*models.Incident),
 		alerts:     make(map[string]*models.Alert),
 		tokens:     make(map[string]*models.HoneyToken),
 		triggers:   make(map[string][]models.HoneyTokenTrigger),
-		lineage:    make(map[string][]models.ChunkLineageEntry),
 		loginAudit: make([]models.LoginAuditEvent, 0, 256),
+		now:        time.Now,
 	}
+	for _, o := range opts {
+		o(s)
+	}
+	return s
 }
 
 // Stats reports what the store holds, for monitoring.
@@ -57,8 +74,15 @@ func (s *Store) Stats() metrics.StoreStats {
 		Events:        min(s.count, s.maxEvents),
 		EventCapacity: s.maxEvents,
 		EventsWritten: s.count,
-		Traces:        len(s.traces),
-		LineageTraces: len(s.lineage),
+		Traces:        s.traceCount,
+		LineageTraces: s.lineageCount,
+
+		TraceCapacity:         s.maxTraces,
+		TracesExpired:         s.expired,
+		TracesEvictedForSpace: s.evicted,
+		SpansDropped:          s.spansDropped,
+		LineageDropped:        s.lineageDropped,
+
 		// Open and resolved are always reported, so their series exist before the first incident.
 		Incidents: map[string]int{string(models.IncidentOpen): 0, string(models.IncidentResolved): 0},
 		Alerts:    map[[2]string]int{},
@@ -167,8 +191,9 @@ func (s *Store) UpsertTrace(ev models.BastionEvent) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	tr, ok := s.traces[ev.TraceID]
-	if !ok {
+	rec := s.recordLocked(ev.TraceID)
+	tr := rec.trace
+	if tr == nil {
 		tr = &models.Trace{
 			TraceID:        ev.TraceID,
 			RequestID:      ev.RequestID,
@@ -180,7 +205,8 @@ func (s *Store) UpsertTrace(ev models.BastionEvent) {
 			StartTime:      ev.Timestamp,
 			Status:         "in_progress",
 		}
-		s.traces[ev.TraceID] = tr
+		rec.trace = tr
+		s.traceCount++
 	}
 
 	if tr.PipelineType == "" {
@@ -198,7 +224,13 @@ func (s *Store) UpsertTrace(ev models.BastionEvent) {
 		Status:     ev.Status,
 		Data:       ev.Data,
 	}
-	tr.Spans = append(tr.Spans, span)
+	// Later spans are left out rather than earlier ones replaced: readers share the stored slice.
+	if len(tr.Spans) < MaxSpansPerTrace {
+		tr.Spans = append(tr.Spans, span)
+	} else {
+		tr.DroppedSpans++
+		s.spansDropped++
+	}
 
 	if ev.Status == "blocked" || ev.Status == "error" {
 		tr.Status = ev.Status
@@ -217,11 +249,11 @@ func (s *Store) UpsertTrace(ev models.BastionEvent) {
 func (s *Store) GetTrace(traceID string) (*models.Trace, bool) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	tr, ok := s.traces[traceID]
-	if !ok {
+	rec := s.lookupLocked(traceID)
+	if rec == nil || rec.trace == nil {
 		return nil, false
 	}
-	cp := *tr
+	cp := *rec.trace
 	return &cp, true
 }
 
@@ -232,22 +264,19 @@ func (s *Store) RecentTraces(q models.QueryRequest, limit int) []models.Trace {
 	if limit <= 0 {
 		limit = 50
 	}
-	out := make([]models.Trace, 0, len(s.traces))
-	for _, tr := range s.traces {
-		if matchTrace(tr, q) {
-			out = append(out, *tr)
+	var matches []*models.Trace
+	for el := s.activity.Front(); el != nil; el = el.Next() {
+		if tr := el.Value.(*traceRecord).trace; tr != nil && matchTrace(tr, q) {
+			matches = append(matches, tr)
 		}
 	}
-	// Sort newest first (bubble sort — PoC dataset is small).
-	for i := 0; i < len(out)-1; i++ {
-		for j := i + 1; j < len(out); j++ {
-			if out[j].StartTime.After(out[i].StartTime) {
-				out[i], out[j] = out[j], out[i]
-			}
-		}
-	}
-	if len(out) > limit {
-		out = out[:limit]
+	slices.SortFunc(matches, func(a, b *models.Trace) int {
+		return cmp.Or(b.StartTime.Compare(a.StartTime), cmp.Compare(a.TraceID, b.TraceID))
+	})
+	matches = matches[:min(limit, len(matches))]
+	out := make([]models.Trace, len(matches))
+	for i, tr := range matches {
+		out[i] = *tr
 	}
 	return out
 }
@@ -557,27 +586,28 @@ func (s *Store) AddChunkLineage(traceID string, entry models.ChunkLineageEntry) 
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.lineage[traceID] = append(s.lineage[traceID], entry)
+	rec := s.recordLocked(traceID)
+	if len(rec.lineage) >= MaxLineagePerTrace {
+		s.lineageDropped++
+		return
+	}
+	if len(rec.lineage) == 0 {
+		s.lineageCount++
+	}
+	rec.lineage = append(rec.lineage, entry)
 }
 
 // GetLineageSources returns the chunk lineage for a trace, sorted by rank.
 func (s *Store) GetLineageSources(traceID string) ([]models.ChunkLineageEntry, bool) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	entries, ok := s.lineage[traceID]
-	if !ok || len(entries) == 0 {
+	rec := s.lookupLocked(traceID)
+	if rec == nil || len(rec.lineage) == 0 {
 		return nil, false
 	}
 	// Return a copy sorted by rank.
-	cp := make([]models.ChunkLineageEntry, len(entries))
-	copy(cp, entries)
-	for i := 0; i < len(cp)-1; i++ {
-		for j := i + 1; j < len(cp); j++ {
-			if cp[j].Rank < cp[i].Rank {
-				cp[i], cp[j] = cp[j], cp[i]
-			}
-		}
-	}
+	cp := slices.Clone(rec.lineage)
+	slices.SortStableFunc(cp, func(a, b models.ChunkLineageEntry) int { return cmp.Compare(a.Rank, b.Rank) })
 	return cp, true
 }
 

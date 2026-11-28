@@ -107,8 +107,11 @@ type NATSConfig struct {
 }
 
 type StorageConfig struct {
-	PostgreSQLURL   string `yaml:"postgresql_url"`
-	RetentionDays   int    `yaml:"retention_days"`
+	PostgreSQLURL string `yaml:"postgresql_url"`
+	// RetentionDays removes a trace, with its lineage, once it has been inactive this long (0 = no age limit).
+	RetentionDays int `yaml:"retention_days"`
+	// MaxTraces is the most traces held in memory; the longest-inactive one makes room (0 = 50000).
+	MaxTraces       int    `yaml:"max_traces_memory"`
 	MaxEventsMemory int    `yaml:"max_events_memory"`
 	AuditSecret     string `yaml:"audit_secret"` // HMAC key for event signing (>=32 bytes; env TRACKER_AUDIT_SECRET); required unless dev_mode
 }
@@ -222,6 +225,7 @@ func Defaults() *Config {
 		},
 		Storage: StorageConfig{
 			RetentionDays:   30,
+			MaxTraces:       50000,
 			MaxEventsMemory: 10000,
 		},
 		Realtime: RealtimeConfig{

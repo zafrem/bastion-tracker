@@ -91,6 +91,8 @@ type Trace struct {
 	TotalMs        int64      `json:"total_ms"`
 	Status         string     `json:"status"` // in_progress, passed, blocked, error
 	Spans          []Span     `json:"spans"`
+	// DroppedSpans counts the spans left out because the trace reached the per-trace limit.
+	DroppedSpans int `json:"dropped_spans,omitempty"`
 }
 
 // Span is a single module's contribution to a trace.

@@ -196,15 +196,15 @@ groups:
           severity: warning
         annotations:
           summary: "Tracker uses more than 1.5 GB of memory"
-          description: "Adjust the threshold to your limit. Traces and lineage are kept until restart."
-      - alert: TrackerTracesAccumulating
-        expr: "tracker_store_traces > 100000"
+          description: "Adjust the threshold to your limit; lower storage.max_traces_memory or max_events_memory to use less."
+      - alert: TrackerTraceHistoryTooShort
+        expr: "tracker_store_trace_capacity / ignoring(reason) rate(tracker_store_traces_evicted_total{reason=\"capacity\"}[10m]) < 3600"
         for: 15m
         labels:
           severity: warning
         annotations:
-          summary: "Tracker holds more than 100000 traces"
-          description: "Traces are not expired; plan a restart before memory runs out."
+          summary: "Traces are pushed out of memory within an hour"
+          description: "Raise storage.max_traces_memory if there is memory for it."
       - alert: TrackerGoroutinesHigh
         expr: "go_goroutines{job=\"tracker\"} > 10000"
         for: 10m
