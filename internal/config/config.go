@@ -111,9 +111,13 @@ type StorageConfig struct {
 	// RetentionDays removes a trace, with its lineage, once it has been inactive this long (0 = no age limit).
 	RetentionDays int `yaml:"retention_days"`
 	// MaxTraces is the most traces held in memory; the longest-inactive one makes room (0 = 50000).
-	MaxTraces       int    `yaml:"max_traces_memory"`
-	MaxEventsMemory int    `yaml:"max_events_memory"`
-	AuditSecret     string `yaml:"audit_secret"` // HMAC key for event signing (>=32 bytes; env TRACKER_AUDIT_SECRET); required unless dev_mode
+	MaxTraces       int `yaml:"max_traces_memory"`
+	MaxEventsMemory int `yaml:"max_events_memory"`
+	// MaxAlerts and MaxIncidents are the most held in memory; resolved ones, then the least severe, make room
+	// (0 = 10000).
+	MaxAlerts    int    `yaml:"max_alerts_memory"`
+	MaxIncidents int    `yaml:"max_incidents_memory"`
+	AuditSecret  string `yaml:"audit_secret"` // HMAC key for event signing (>=32 bytes; env TRACKER_AUDIT_SECRET); required unless dev_mode
 }
 
 type RealtimeConfig struct {
@@ -227,6 +231,8 @@ func Defaults() *Config {
 			RetentionDays:   30,
 			MaxTraces:       50000,
 			MaxEventsMemory: 10000,
+			MaxAlerts:       10000,
+			MaxIncidents:    10000,
 		},
 		Realtime: RealtimeConfig{
 			MaxConnections:    1000,

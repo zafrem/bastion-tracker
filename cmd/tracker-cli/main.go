@@ -121,7 +121,8 @@ func buildComponents(cfg *config.Config) (
 	*anomaly.Detector,
 ) {
 	s := store.New(cfg.Storage.MaxEventsMemory,
-		store.WithTraceRetention(retention(cfg.Storage.RetentionDays), cfg.Storage.MaxTraces))
+		store.WithTraceRetention(retention(cfg.Storage.RetentionDays), cfg.Storage.MaxTraces),
+		store.WithRecordLimits(cfg.Storage.MaxAlerts, cfg.Storage.MaxIncidents))
 	h := hub.New(cfg.Realtime.BufferSize)
 	notifiers := buildNotifiers(&cfg.Alerting)
 	al := alerts.New(cfg.Alerting.Rules, s, notifiers)

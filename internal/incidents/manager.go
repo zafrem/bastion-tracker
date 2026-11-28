@@ -100,6 +100,9 @@ func (m *Manager) Resolve(incidentID, notes string) (*models.Incident, bool) {
 	if notes != "" {
 		inc.Notes = notes
 	}
-	m.store.UpdateIncident(inc)
-	return inc, true
+	if !m.store.UpdateIncident(inc) {
+		return nil, false // removed to make room while being resolved
+	}
+	kept, ok := m.store.GetIncident(incidentID)
+	return kept, ok
 }

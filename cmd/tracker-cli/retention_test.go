@@ -40,3 +40,12 @@ func TestMetricsReportEveryDetector(t *testing.T) {
 		t.Errorf("detectors reported: %v, want %v", names, want)
 	}
 }
+
+func TestRecordLimitsFollowTheConfiguration(t *testing.T) {
+	cfg := config.Defaults()
+	cfg.Storage.MaxAlerts, cfg.Storage.MaxIncidents = 7, 8
+	s, _, _, _, _, _, _, _, _, _ := buildComponents(cfg)
+	if st := s.Stats(); st.AlertCapacity != 7 || st.IncidentCapacity != 8 {
+		t.Errorf("alert and incident limits %d and %d, want 7 and 8", st.AlertCapacity, st.IncidentCapacity)
+	}
+}

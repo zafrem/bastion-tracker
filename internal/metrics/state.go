@@ -23,6 +23,12 @@ type StoreStats struct {
 	LineageDropped        int               // likewise for lineage entries
 	Incidents             map[string]int    // status → count
 	Alerts                map[[2]string]int // {status, severity} → count
+
+	IncidentCapacity, AlertCapacity int
+	// Removed, or never kept, because the limit was reached; since start.
+	IncidentsEvictedResolved, IncidentsEvictedUnresolved int
+	AlertsEvictedResolved, AlertsEvictedUnresolved       int
+	TriggersEvicted                                      int
 }
 
 // MonitorStats describes the pipeline monitor.
@@ -76,6 +82,9 @@ var (
 	monSessions = desc("tracker_monitor_sessions", "Pipeline monitor sessions held in memory.")
 	monPending  = desc("tracker_monitor_pending_checkpoints", "Gate-mode checkpoints waiting for a decision.")
 	monOldest   = desc("tracker_monitor_oldest_pending_checkpoint_seconds", "How long the oldest pending checkpoint has waited.")
+	recordCap   = desc("tracker_store_record_capacity", "Most alerts or incidents held.", "kind")
+	recordGone  = desc("tracker_store_records_evicted_total", "Alerts and incidents removed or not kept because the limit was reached, by state.", "kind", "state")
+	triggerGone = desc("tracker_store_honey_triggers_evicted_total", "Older honey-token triggers discarded to keep the first and latest.")
 	detKeys     = desc("tracker_detector_history_keys", "Keys a detection rule remembers.", "detector")
 	detCap      = desc("tracker_detector_history_capacity", "Most keys a detection rule remembers.", "detector")
 	detGone     = desc("tracker_detector_history_evicted_total", "Keys a detection rule forgot to make room.", "detector")
@@ -99,7 +108,7 @@ func (c stateCollector) Describe(ch chan<- *prometheus.Desc) {
 	for _, d := range []*prometheus.Desc{buildInfo, storeEvents, storeCap, storeTotal, storeTraces, storeLine,
 		traceCap, traceGone, traceCut, incidents,
 		alertsByS, activeAl, monSessions, monPending, monOldest,
-		detKeys, detCap, detGone, natsUp, natsReconn, natsRecv, natsDropped, natsPending} {
+		recordCap, recordGone, triggerGone, detKeys, detCap, detGone, natsUp, natsReconn, natsRecv, natsDropped, natsPending} {
 		ch <- d
 	}
 }
@@ -137,6 +146,13 @@ func (c stateCollector) Collect(ch chan<- prometheus.Metric) {
 			}
 		}
 		gauge(activeAl, float64(firing))
+		gauge(recordCap, float64(s.AlertCapacity), "alert")
+		gauge(recordCap, float64(s.IncidentCapacity), "incident")
+		counter(recordGone, float64(s.AlertsEvictedResolved), "alert", "resolved")
+		counter(recordGone, float64(s.AlertsEvictedUnresolved), "alert", "unresolved")
+		counter(recordGone, float64(s.IncidentsEvictedResolved), "incident", "resolved")
+		counter(recordGone, float64(s.IncidentsEvictedUnresolved), "incident", "unresolved")
+		counter(triggerGone, float64(s.TriggersEvicted))
 	}
 	if c.src.Monitor != nil {
 		m := c.src.Monitor()

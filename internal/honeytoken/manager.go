@@ -4,6 +4,7 @@ package honeytoken
 import (
 	"fmt"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/zafrem/bastion-tracker/internal/metrics"
@@ -14,7 +15,7 @@ import (
 // Manager provides CRUD operations and trigger detection for honey-tokens.
 type Manager struct {
 	store *store.Store
-	seq   int
+	seq   atomic.Int64
 }
 
 // New creates a Manager.
@@ -24,9 +25,8 @@ func New(s *store.Store) *Manager {
 
 // Create registers a new honey-token and returns it.
 func (m *Manager) Create(name, description, location string, typ models.HoneyTokenType) *models.HoneyToken {
-	m.seq++
 	tok := &models.HoneyToken{
-		TokenID:     fmt.Sprintf("HT-%04d", m.seq),
+		TokenID:     fmt.Sprintf("HT-%04d", m.seq.Add(1)),
 		Name:        name,
 		Type:        typ,
 		Location:    location,

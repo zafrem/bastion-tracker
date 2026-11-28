@@ -31,6 +31,8 @@ storage:
   retention_days: 30          # a trace and its lineage are removed after this long without activity (0 = no limit)
   max_traces_memory: 50000    # most traces held; the longest-inactive one makes room. This is what bounds memory
   max_events_memory: 10000
+  max_alerts_memory: 10000    # when full, resolved alerts make room first, then the oldest of the least severe
+  max_incidents_memory: 10000 # likewise for incidents
   audit_secret: ""            # REQUIRED (>=32 bytes) unless dev_mode; or set TRACKER_AUDIT_SECRET
 
 realtime:

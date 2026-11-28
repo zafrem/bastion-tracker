@@ -31,10 +31,12 @@ type Store struct {
 	// Since start:
 	expired, evicted, spansDropped, lineageDropped int
 
-	incidents map[string]*models.Incident
-	alerts    map[string]*models.Alert
-	tokens    map[string]*models.HoneyToken
-	triggers  map[string][]models.HoneyTokenTrigger // token_id → triggers
+	// Alerts, incidents and honey-token triggers, bounded by count (see records.go).
+	incidents       *ledger[models.Incident]
+	alerts          *ledger[models.Alert]
+	tokens          map[string]*models.HoneyToken
+	triggers        map[string]*triggerLog // token_id → triggers
+	triggersEvicted int
 
 	now func() time.Time // replaced in tests
 
@@ -53,10 +55,10 @@ func New(maxEvents int, opts ...Option) *Store {
 		traces:     make(map[string]*list.Element),
 		activity:   list.New(),
 		maxTraces:  DefaultMaxTraces,
-		incidents:  make(map[string]*models.Incident),
-		alerts:     make(map[string]*models.Alert),
+		incidents:  newLedger[models.Incident](DefaultMaxIncidents),
+		alerts:     newLedger[models.Alert](DefaultMaxAlerts),
 		tokens:     make(map[string]*models.HoneyToken),
-		triggers:   make(map[string][]models.HoneyTokenTrigger),
+		triggers:   make(map[string]*triggerLog),
 		loginAudit: make([]models.LoginAuditEvent, 0, 256),
 		now:        time.Now,
 	}
@@ -86,13 +88,17 @@ func (s *Store) Stats() metrics.StoreStats {
 		// Open and resolved are always reported, so their series exist before the first incident.
 		Incidents: map[string]int{string(models.IncidentOpen): 0, string(models.IncidentResolved): 0},
 		Alerts:    map[[2]string]int{},
+
+		IncidentCapacity:           s.incidents.capacity,
+		IncidentsEvictedResolved:   s.incidents.evictedResolved,
+		IncidentsEvictedUnresolved: s.incidents.evictedUnresolved,
+		AlertCapacity:              s.alerts.capacity,
+		AlertsEvictedResolved:      s.alerts.evictedResolved,
+		AlertsEvictedUnresolved:    s.alerts.evictedUnresolved,
+		TriggersEvicted:            s.triggersEvicted,
 	}
-	for _, inc := range s.incidents {
-		st.Incidents[string(inc.Status)]++
-	}
-	for _, al := range s.alerts {
-		st.Alerts[[2]string{string(al.Status), al.Severity}]++
-	}
+	s.incidents.each(func(inc *models.Incident) { st.Incidents[string(inc.Status)]++ })
+	s.alerts.each(func(al *models.Alert) { st.Alerts[[2]string{string(al.Status), al.Severity}]++ })
 	return st
 }
 
@@ -402,16 +408,22 @@ func (s *Store) PipelineStats() models.PipelineStats {
 
 // ─── Incidents ────────────────────────────────────────────────────────────────
 
+func incidentRank(inc *models.Incident) int {
+	return rankOf(inc.Status == models.IncidentResolved, inc.Severity)
+}
+
+// AddIncident stores a copy of inc. When the store is full, see WithRecordLimits.
 func (s *Store) AddIncident(inc *models.Incident) {
 	s.mu.Lock()
-	s.incidents[inc.IncidentID] = inc
-	s.mu.Unlock()
+	defer s.mu.Unlock()
+	kept := keptIncident(*inc)
+	s.incidents.put(kept.IncidentID, incidentRank(kept), kept)
 }
 
 func (s *Store) GetIncident(id string) (*models.Incident, bool) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	inc, ok := s.incidents[id]
+	inc, ok := s.incidents.get(id)
 	if !ok {
 		return nil, false
 	}
@@ -419,89 +431,93 @@ func (s *Store) GetIncident(id string) (*models.Incident, bool) {
 	return &cp, true
 }
 
-func (s *Store) UpdateIncident(inc *models.Incident) {
+// UpdateIncident replaces a stored incident. It reports false, and stores nothing, if it is no longer held.
+func (s *Store) UpdateIncident(inc *models.Incident) bool {
 	s.mu.Lock()
-	s.incidents[inc.IncidentID] = inc
-	s.mu.Unlock()
+	defer s.mu.Unlock()
+	if _, ok := s.incidents.get(inc.IncidentID); !ok {
+		return false
+	}
+	kept := keptIncident(*inc)
+	s.incidents.put(kept.IncidentID, incidentRank(kept), kept)
+	return true
 }
 
+// ListIncidents returns the incidents, newest first.
 func (s *Store) ListIncidents(statusFilter string) []models.Incident {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	out := make([]models.Incident, 0)
-	for _, inc := range s.incidents {
-		if statusFilter != "" && string(inc.Status) != statusFilter {
-			continue
-		}
-		out = append(out, *inc)
-	}
-	return out
+	return newestFirst(s.incidents,
+		func(inc *models.Incident) bool { return statusFilter == "" || string(inc.Status) == statusFilter },
+		func(inc *models.Incident) (time.Time, string) { return inc.CreatedAt, inc.IncidentID })
 }
 
 // ─── Alerts ───────────────────────────────────────────────────────────────────
 
-func (s *Store) AddAlert(al *models.Alert) {
-	s.mu.Lock()
-	s.alerts[al.AlertID] = al
-	s.mu.Unlock()
+func alertRank(al *models.Alert) int {
+	return rankOf(al.Status == models.AlertResolved, al.Severity)
 }
 
+// AddAlert stores a copy of al. When the store is full, see WithRecordLimits.
+func (s *Store) AddAlert(al *models.Alert) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	kept := keptAlert(*al)
+	s.alerts.put(kept.AlertID, alertRank(kept), kept)
+}
+
+// ListAlerts returns the alerts, newest first.
 func (s *Store) ListAlerts(statusFilter string) []models.Alert {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	out := make([]models.Alert, 0)
-	for _, al := range s.alerts {
-		if statusFilter != "" && string(al.Status) != statusFilter {
-			continue
-		}
-		out = append(out, *al)
+	return newestFirst(s.alerts,
+		func(al *models.Alert) bool { return statusFilter == "" || string(al.Status) == statusFilter },
+		func(al *models.Alert) (time.Time, string) { return al.FiredAt, al.AlertID })
+}
+
+// changeAlert applies change to a stored alert; change reports whether it applied.
+func (s *Store) changeAlert(id string, change func(al *models.Alert, now time.Time) bool) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	al, ok := s.alerts.get(id)
+	if !ok || !change(al, time.Now()) {
+		return false
 	}
-	return out
+	s.alerts.rerank(id, alertRank(al))
+	return true
 }
 
 func (s *Store) AcknowledgeAlert(id string) bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	al, ok := s.alerts[id]
-	if !ok {
-		return false
-	}
-	now := time.Now()
-	al.Status = models.AlertAcknowledged
-	al.AckedAt = &now
-	return true
+	return s.changeAlert(id, func(al *models.Alert, now time.Time) bool {
+		al.Status = models.AlertAcknowledged
+		al.AckedAt = &now
+		return true
+	})
 }
 
 func (s *Store) ResolveAlert(id string) bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	al, ok := s.alerts[id]
-	if !ok {
-		return false
-	}
-	now := time.Now()
-	al.Status = models.AlertResolved
-	al.ResolvedAt = &now
-	return true
+	return s.changeAlert(id, func(al *models.Alert, now time.Time) bool {
+		al.Status = models.AlertResolved
+		al.ResolvedAt = &now
+		return true
+	})
 }
 
 func (s *Store) EscalateAlert(id string) bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	al, ok := s.alerts[id]
-	if !ok || al.Status != models.AlertFiring {
-		return false
-	}
-	now := time.Now()
-	al.EscalatedAt = &now
-	al.Severity = "critical"
-	return true
+	return s.changeAlert(id, func(al *models.Alert, now time.Time) bool {
+		if al.Status != models.AlertFiring {
+			return false
+		}
+		al.EscalatedAt = &now
+		al.Severity = "critical"
+		return true
+	})
 }
 
 func (s *Store) GetAlert(id string) (*models.Alert, bool) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	al, ok := s.alerts[id]
+	al, ok := s.alerts.get(id)
 	if !ok {
 		return nil, false
 	}
@@ -558,21 +574,32 @@ func (s *Store) RecordTrigger(tr models.HoneyTokenTrigger) {
 	now := tr.TriggeredAt
 	tok.TriggerCount++
 	tok.LastTriggered = &now
-	s.triggers[tr.TokenID] = append(s.triggers[tr.TokenID], tr)
+	log := s.triggers[tr.TokenID]
+	if log == nil {
+		log = &triggerLog{}
+		s.triggers[tr.TokenID] = log
+	}
+	if log.add(tr) {
+		s.triggersEvicted++
+	}
 }
 
 func (s *Store) TokenTriggers(tokenID string) []models.HoneyTokenTrigger {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return append([]models.HoneyTokenTrigger{}, s.triggers[tokenID]...)
+	out := []models.HoneyTokenTrigger{}
+	if log := s.triggers[tokenID]; log != nil {
+		out = log.appendTo(out)
+	}
+	return out
 }
 
 func (s *Store) AllTriggers() []models.HoneyTokenTrigger {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	var all []models.HoneyTokenTrigger
-	for _, trigs := range s.triggers {
-		all = append(all, trigs...)
+	for _, log := range s.triggers {
+		all = log.appendTo(all)
 	}
 	return all
 }
@@ -681,17 +708,17 @@ func (s *Store) DashboardSummary() models.DashboardSummary {
 
 	// Count active incidents and firing alerts.
 	activeInc := 0
-	for _, inc := range s.incidents {
+	s.incidents.each(func(inc *models.Incident) {
 		if inc.Status != models.IncidentResolved {
 			activeInc++
 		}
-	}
+	})
 	firingAlerts := 0
-	for _, al := range s.alerts {
+	s.alerts.each(func(al *models.Alert) {
 		if al.Status == models.AlertFiring {
 			firingAlerts++
 		}
-	}
+	})
 
 	return models.DashboardSummary{
 		EventCount1h:       count1h,
@@ -760,11 +787,11 @@ func (s *Store) TenantActivity(tenantID string) models.TenantActivity {
 	}
 
 	incCount := 0
-	for _, inc := range s.incidents {
+	s.incidents.each(func(inc *models.Incident) {
 		if inc.TenantID == tenantID {
 			incCount++
 		}
-	}
+	})
 
 	return models.TenantActivity{
 		TenantID:           tenantID,

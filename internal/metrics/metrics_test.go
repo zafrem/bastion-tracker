@@ -15,7 +15,10 @@ func sources() metrics.Sources {
 	return metrics.Sources{
 		Version: "test",
 		Store: func() metrics.StoreStats {
-			return metrics.StoreStats{Events: 3, EventCapacity: 10, EventsWritten: 3,
+			return metrics.StoreStats{
+				AlertCapacity: 12, AlertsEvictedUnresolved: 13, IncidentCapacity: 14, IncidentsEvictedResolved: 15,
+				TriggersEvicted: 16,
+				Events:          3, EventCapacity: 10, EventsWritten: 3,
 				TraceCapacity: 20, TracesExpired: 5, TracesEvictedForSpace: 6, SpansDropped: 8,
 				Incidents: map[string]int{"open": 2}, Alerts: map[[2]string]int{{"firing", "critical"}: 4, {"resolved", "critical"}: 9}}
 		},
@@ -52,6 +55,11 @@ func TestServer_ServesStateOnItsOwnPort(t *testing.T) {
 		`tracker_detector_history_keys{detector="baseline"} 2`,
 		`tracker_detector_history_evicted_total{detector="baseline"} 11`,
 		`tracker_store_trace_capacity 20`,
+		`tracker_store_record_capacity{kind="alert"} 12`,
+		`tracker_store_records_evicted_total{kind="alert",state="unresolved"} 13`,
+		`tracker_store_record_capacity{kind="incident"} 14`,
+		`tracker_store_records_evicted_total{kind="incident",state="resolved"} 15`,
+		`tracker_store_honey_triggers_evicted_total 16`,
 		`tracker_store_traces_evicted_total{reason="age"} 5`,
 		`tracker_store_traces_evicted_total{reason="capacity"} 6`,
 		`tracker_store_trace_items_dropped_total{kind="span"} 8`,

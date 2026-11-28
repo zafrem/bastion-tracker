@@ -275,7 +275,11 @@ paths:
   /v1/security/incidents:
     get:
       tags: [Security]
-      summary: List open security incidents
+      summary: List security incidents, newest first
+      description: >
+        Holds a limited number; when full, resolved incidents are removed first, then the oldest of the least severe.
+      parameters:
+        - { name: status, in: query, schema: { type: string } }
       responses:
         "200":
           description: Incidents
@@ -287,7 +291,11 @@ paths:
   /v1/alerts:
     get:
       tags: [Security]
-      summary: List firing alerts
+      summary: List alerts, newest first
+      description: >
+        Holds a limited number; when full, resolved alerts are removed first, then the oldest of the least severe.
+      parameters:
+        - { name: status, in: query, schema: { type: string } }
       responses:
         "200":
           description: Alerts

@@ -113,6 +113,22 @@ measured from when Tracker last received something for the trace, not from event
 most 500 spans and 500 lineage entries; the rest are counted in `dropped_spans`, and the trace's status and
 duration are still updated. With steady traffic the count limit is usually reached long before the age limit.
 
+#### Alerts, incidents and honey-token triggers
+
+| Setting | Default | Notes |
+|---|---|---|
+| `storage.max_alerts_memory` | `10000` | Most alerts held |
+| `storage.max_incidents_memory` | `10000` | Most incidents held |
+
+When a limit is reached, resolved records are removed first, longest-resolved first; then the oldest of the least
+severe (`info`, `warning`, `error`, `critical`). A new one less severe than everything held is not kept, though
+its notifications are still sent. Removed alerts and incidents return `404`. Lists are newest first. Dropped
+records are counted in `tracker_store_records_evicted_total`; the alert `TrackerUnresolvedRecordsEvicted` fires
+for unresolved ones. There is no age limit for these records.
+
+Each honey-token keeps its first 100 and latest 900 triggers; `trigger_count` counts all of them. Long text from
+events is cut: names and IDs to 256 bytes, titles and descriptions to 1 KiB, incident notes to 8 KiB.
+
 #### Detector history
 
 The anomaly and bypass rules remember a limited amount, at a cost per event that does not grow with traffic:
