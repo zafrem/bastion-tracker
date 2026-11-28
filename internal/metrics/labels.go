@@ -51,7 +51,7 @@ var (
 	modules = newLimiter(24, "sentinel", "vault", "navigator", "anchor", "llm", "tracker", "security", "system")
 	// Event types named by alert rules and detectors are admitted first so junk cannot crowd them out.
 	eventTypes = newLimiter(200,
-		"injection_blocked", "injection_detected", "prompt_injection_detected", "cross_tenant_attempt", "module_degraded", "chunk_retrieved",
+		"injection_blocked", "request_blocked", "injection_detected", "prompt_injection_detected", "cross_tenant_attempt", "module_degraded", "chunk_retrieved",
 		"anomaly_detected", "bypass_anomaly_detected", "honey_token_triggered", "honey_token_accessed",
 		"honey_token_retrieved", "honey_token_referenced", "honey_token_leaked")
 	pipelineTypes = newLimiter(12, "full", "lite", "minimal")

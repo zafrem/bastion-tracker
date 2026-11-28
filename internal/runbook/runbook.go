@@ -76,7 +76,7 @@ func (m *Manager) seed() {
 			EstimatedMinutes: 15,
 			Steps: []Step{
 				{Order: 1, Title: "Confirm detection", Action: "check",
-					Description: "Open the Audit Log and filter by module=sentinel, event_type=injection_blocked or injection_detected. Check the score and matched pattern to rule out test traffic and false positives. Sentinel also sends injection_blocked for requests blocked for missing or malformed metadata, with no matched pattern."},
+					Description: "Open the Audit Log and filter by module=sentinel, event_type=injection_blocked or injection_detected. Check the score and matched pattern to rule out test traffic and false positives. Requests Sentinel blocks for other causes, such as invalid metadata, are logged as request_blocked and raise no alert."},
 				{Order: 2, Title: "Identify affected tenant", Action: "check",
 					Description: "Note the tenant_id and user_id. Search events from the past 24 h for this user to spot repeated attempts.",
 					Command:     "GET /v1/events/search?q=injection_&module=sentinel"},
