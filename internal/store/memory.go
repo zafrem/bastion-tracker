@@ -503,15 +503,19 @@ func (s *Store) ResolveAlert(id string) bool {
 	})
 }
 
-func (s *Store) EscalateAlert(id string) bool {
-	return s.changeAlert(id, func(al *models.Alert, now time.Time) bool {
+// EscalateAlert raises a firing alert to critical and returns it as escalated.
+func (s *Store) EscalateAlert(id string) (models.Alert, bool) {
+	var escalated models.Alert
+	ok := s.changeAlert(id, func(al *models.Alert, now time.Time) bool {
 		if al.Status != models.AlertFiring {
 			return false
 		}
 		al.EscalatedAt = &now
 		al.Severity = "critical"
+		escalated = *al
 		return true
 	})
+	return escalated, ok
 }
 
 func (s *Store) GetAlert(id string) (*models.Alert, bool) {

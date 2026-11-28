@@ -126,10 +126,11 @@ func (m *Manager) runLifecycleTick() {
 		if rule.EscalateAfter != "" && al.EscalatedAt == nil {
 			d, err := time.ParseDuration(rule.EscalateAfter)
 			if err == nil && now.Sub(al.FiredAt) >= d {
-				if m.store.EscalateAlert(al.AlertID) {
+				// Notify with the alert as escalated; al is the copy taken before.
+				if escalated, ok := m.store.EscalateAlert(al.AlertID); ok {
 					log.Printf("[alerts] escalated %s (rule=%s)", al.AlertID, rule.Name)
 					if len(rule.Channels) > 0 {
-						go m.dispatch(*rule, &al)
+						go m.dispatch(*rule, &escalated)
 					}
 				}
 			}
