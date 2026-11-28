@@ -3,7 +3,6 @@ package honeytoken
 
 import (
 	"fmt"
-	"strings"
 	"sync/atomic"
 	"time"
 
@@ -57,20 +56,10 @@ func (m *Manager) AllTriggers() []models.HoneyTokenTrigger {
 	return m.store.AllTriggers()
 }
 
-// detectionEventTypes are the honey-token event types emitted by all modules
-// that indicate an active detection (not lifecycle management events).
-var detectionEventTypes = map[string]bool{
-	"honey_token_triggered":   true, // legacy / generic
-	"honey_token_accessed":    true, // Vault: data-layer
-	"honey_token_retrieved":   true, // Navigator: search-layer
-	"honey_token_referenced":  true, // Sentinel: input-layer
-	"honey_token_leaked":      true, // Sentinel: output-layer
-}
-
 // CheckEvent examines an event for honey-token triggers and records them.
 // Returns the token ID if a trigger was detected.
 func (m *Manager) CheckEvent(ev models.BastionEvent) string {
-	if !detectionEventTypes[ev.EventType] && !strings.HasPrefix(ev.EventType, "honey_token_") {
+	if !models.IsHoneyTokenDetection(ev.EventType) {
 		return ""
 	}
 

@@ -101,6 +101,16 @@ runs on `server.rest_port`.)
 
 Storage defaults to in-memory (PoC mode); set `storage.postgresql_url` to enable PostgreSQL.
 
+#### What Tracker accepts and acts on
+
+- `event_type` and `module` are required; `severity` is `info`, `warning`, `error` or `critical`.
+- `status` is any single word (letters, digits, underscores; at most 32), stored in lower case. Rejected events are
+  listed at `/v1/dead-letter`.
+- Every `honey_token_*` event counts as a detection except `honey_token_created`, `honey_token_injected` and
+  `honey_token_alert`.
+- Tracker's own reports (`incident_created`, `honey_token_alert`, `lineage_completed` from module `tracker`) come
+  back to it over NATS. They are recorded and shown, but not added to traces or run through detection and alerting.
+
 #### Trace retention
 
 | Setting | Default | Notes |

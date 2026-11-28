@@ -681,7 +681,7 @@ func (s *Store) DashboardSummary() models.DashboardSummary {
 				blocked1h++
 			}
 		}
-		if len(ev.EventType) >= 12 && ev.EventType[:12] == "honey_token_" {
+		if models.IsHoneyTokenDetection(ev.EventType) {
 			honeyTriggers++
 		}
 	}
@@ -785,7 +785,7 @@ func (s *Store) TenantActivity(tenantID string) models.TenantActivity {
 		if cat, ok := ev.Labels["category"]; ok && cat != "" {
 			catBreakdown[cat]++
 		}
-		if len(ev.EventType) >= 12 && ev.EventType[:12] == "honey_token_" {
+		if models.IsHoneyTokenDetection(ev.EventType) {
 			honeyCount++
 		}
 	}

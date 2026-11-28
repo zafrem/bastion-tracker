@@ -106,6 +106,13 @@ func (p *Publisher) Close() {
 	}
 }
 
+// reports are the event types Tracker publishes about its own work.
+var reports = map[string]bool{"incident_created": true, "honey_token_alert": true, "lineage_completed": true}
+
+// IsOwnReport reports whether an event is one of Tracker's own reports. Tracker's subscription includes the
+// subjects it publishes on, so these come back to it.
+func IsOwnReport(module, eventType string) bool { return module == trackerModule && reports[eventType] }
+
 func newEvent(eventType, severity, category string, data map[string]interface{}) TrackerEvent {
 	return TrackerEvent{
 		EventID:       newID(),

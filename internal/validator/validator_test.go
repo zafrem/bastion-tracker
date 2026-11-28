@@ -107,7 +107,7 @@ func TestValidate_ValidStatuses(t *testing.T) {
 func TestValidate_InvalidStatus(t *testing.T) {
 	v := New()
 	ev := valid()
-	ev.Status = "unknown_status"
+	ev.Status = "not a status"
 	if err := v.Validate(ev); err == nil {
 		t.Fatal("expected error for invalid status")
 	}

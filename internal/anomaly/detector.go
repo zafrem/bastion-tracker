@@ -133,14 +133,7 @@ func (d *Detector) Inspect(ev models.BastionEvent) {
 	}
 
 	// ── Honey-token multi-layer ───────────────────────────────────────────────
-	isHoney := false
-	for _, prefix := range []string{"honey_token_"} {
-		if len(ev.EventType) >= len(prefix) && ev.EventType[:len(prefix)] == prefix {
-			isHoney = true
-			break
-		}
-	}
-	if isHoney && ev.TraceID != "" {
+	if models.IsHoneyTokenDetection(ev.EventType) && ev.TraceID != "" {
 		layerCount, mods := d.honeyLayers.record(ev.TraceID, ev.Module, at)
 		if layerCount >= 2 {
 			d.fire(models.AnomalyEvent{

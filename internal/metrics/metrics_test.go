@@ -2,6 +2,7 @@ package metrics_test
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -103,5 +104,20 @@ func TestLabels_AreBoundedButKeepKnownValues(t *testing.T) {
 		if got := metrics.ModuleLabel(bad); got != metrics.Other {
 			t.Errorf("ModuleLabel(%q) = %q, want %q", bad, got, metrics.Other)
 		}
+	}
+}
+
+// Statuses are words chosen by senders, so the label they become is limited.
+func TestStatusLabelIsBounded(t *testing.T) {
+	for i := range 500 {
+		metrics.StatusLabel(fmt.Sprintf("made_up_%d", i))
+	}
+	for _, known := range []string{"passed", "blocked", "error", "detected", "anonymized", "completed", ""} {
+		if got := metrics.StatusLabel(known); got != known {
+			t.Errorf("known status %q became %q after a flood of made-up ones", known, got)
+		}
+	}
+	if got := metrics.StatusLabel("made_up_499"); got != metrics.Other {
+		t.Errorf("a status beyond the limit became %q", got)
 	}
 }

@@ -55,6 +55,12 @@ var (
 		"anomaly_detected", "bypass_anomaly_detected", "honey_token_triggered", "honey_token_accessed",
 		"honey_token_retrieved", "honey_token_referenced", "honey_token_leaked")
 	pipelineTypes = newLimiter(12, "full", "lite", "minimal")
+	// The statuses the modules are known to use are admitted first.
+	statuses = newLimiter(60, "", "passed", "blocked", "error", "pending", "in_progress", "acceptable", "alert",
+		"alerted", "analyzed", "anonymized", "called", "completed", "created", "critical", "deanonymized", "denied",
+		"detected", "drift_detected", "enforced", "filtered", "injected", "insufficient", "redacted", "reindexed",
+		"resolved", "retrieved", "routed", "sanitized", "secured", "stable", "stale", "started", "sufficient",
+		"timeout", "transformed", "uncertain", "updated", "warning")
 )
 
 // ModuleLabel returns the label value for an event's module.
@@ -65,3 +71,6 @@ func EventTypeLabel(v string) string { return eventTypes.value(v) }
 
 // PipelineLabel returns the label value for an event's pipeline type.
 func PipelineLabel(v string) string { return pipelineTypes.value(v) }
+
+// StatusLabel returns the label value for an event's status.
+func StatusLabel(v string) string { return statuses.value(v) }

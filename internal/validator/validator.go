@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -22,14 +23,9 @@ var validSeverities = map[string]bool{
 	"critical": true,
 }
 
-var validStatuses = map[string]bool{
-	"":            true,
-	"passed":      true,
-	"blocked":     true,
-	"error":       true,
-	"pending":     true,
-	"in_progress": true,
-}
+// statusPattern is what a status must look like. It is a word in the sending module's own terms (the schema gives
+// examples, not a closed list); the processor lower-cases it first.
+var statusPattern = regexp.MustCompile(`^([a-z][a-z0-9_]{0,31})?$`)
 
 const maxDeadLetters = 200
 
@@ -63,8 +59,8 @@ func (v *Validator) Validate(ev *models.BastionEvent) error {
 	if !validSeverities[ev.Severity] {
 		return fmt.Errorf("invalid severity %q: must be info, warning, error, or critical", ev.Severity)
 	}
-	if !validStatuses[ev.Status] {
-		return fmt.Errorf("invalid status %q: must be passed, blocked, error, or pending", ev.Status)
+	if !statusPattern.MatchString(ev.Status) {
+		return fmt.Errorf("invalid status %q: must be a word of at most 32 letters, digits and underscores", ev.Status)
 	}
 	return nil
 }

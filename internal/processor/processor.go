@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"log"
+	"strings"
 	"sync"
 	"time"
 
@@ -101,6 +102,7 @@ func (p *Processor) Process(ev models.BastionEvent) {
 	if ev.Severity == "" {
 		ev.Severity = "info"
 	}
+	ev.Status = strings.ToLower(ev.Status) // some modules say "BLOCKED"; rules compare with "blocked"
 
 	// Schema validation — reject malformed events to dead letter.
 	if p.validator != nil {
@@ -122,6 +124,14 @@ func (p *Processor) Process(ev models.BastionEvent) {
 
 	// Store.
 	p.store.AddEvent(ev)
+
+	// Tracker's own reports are recorded and shown, nothing more: detecting on them would produce further reports
+	// without end, and adding them to a trace would change what is being reported on.
+	if events.IsOwnReport(ev.Module, ev.EventType) {
+		p.hub.Broadcast(models.WSMessage{Type: "event", Payload: ev})
+		processed(module, start)
+		return
+	}
 	p.store.UpsertTrace(ev)
 
 	// MR-05-003: extract chunk lineage from navigator.chunk_retrieved events.
@@ -149,7 +159,7 @@ func (p *Processor) Process(ev models.BastionEvent) {
 
 	// Pipeline stats.
 	if ev.PipelineType != "" {
-		metrics.PipelineRequests.WithLabelValues(metrics.PipelineLabel(ev.PipelineType), ev.Status).Inc()
+		metrics.PipelineRequests.WithLabelValues(metrics.PipelineLabel(ev.PipelineType), metrics.StatusLabel(ev.Status)).Inc()
 	}
 
 	// Bypass anomaly detection.
@@ -191,6 +201,11 @@ func (p *Processor) Process(ev models.BastionEvent) {
 		fn(ev)
 	}
 
+	processed(module, start)
+}
+
+// processed records that an event has been handled.
+func processed(module string, start time.Time) {
 	metrics.EventsProcessed.WithLabelValues(module).Inc()
 	metrics.ProcessingDuration.WithLabelValues(module).Observe(time.Since(start).Seconds())
 	metrics.LastEventTimestamp.SetToCurrentTime()

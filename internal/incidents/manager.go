@@ -3,7 +3,6 @@ package incidents
 
 import (
 	"fmt"
-	"strings"
 	"sync/atomic"
 	"time"
 
@@ -50,7 +49,7 @@ func honeyTokenTitle(ev models.BastionEvent) string {
 func (m *Manager) AutoCreate(ev models.BastionEvent) *models.Incident {
 	var title, desc string
 	switch {
-	case strings.HasPrefix(ev.EventType, "honey_token_"):
+	case models.IsHoneyTokenDetection(ev.EventType):
 		title = honeyTokenTitle(ev)
 		desc = fmt.Sprintf("Honey-token detection at %s layer — potential intrusion (module: %s).", ev.EventType, ev.Module)
 	case ev.EventType == "prompt_injection_detected":
@@ -64,7 +63,7 @@ func (m *Manager) AutoCreate(ev models.BastionEvent) *models.Incident {
 	}
 
 	if ev.Severity != "critical" && ev.Severity != "error" {
-		if !strings.HasPrefix(ev.EventType, "honey_token_") {
+		if !models.IsHoneyTokenDetection(ev.EventType) {
 			return nil
 		}
 	}
