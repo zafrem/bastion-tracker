@@ -6,7 +6,6 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
-	"math"
 	"sync"
 	"time"
 
@@ -19,186 +18,6 @@ import (
 // WebSocket broadcast, NATS publish).
 type Sink interface {
 	OnAnomaly(ev models.AnomalyEvent)
-}
-
-// ─── Baseline tracking ────────────────────────────────────────────────────────
-
-type windowBucket struct {
-	count int
-	at    time.Time
-}
-
-type baselineKey struct {
-	module    string
-	eventType string
-}
-
-type baselineTracker struct {
-	mu       sync.Mutex
-	windows  map[baselineKey][]windowBucket // sliding 1-minute buckets
-	windowH  int
-	sigma    float64
-	baselines map[baselineKey]*models.AnomalyBaseline
-}
-
-func newBaselineTracker(windowH int, sigma float64) *baselineTracker {
-	return &baselineTracker{
-		windows:   make(map[baselineKey][]windowBucket),
-		windowH:   windowH,
-		sigma:     sigma,
-		baselines: make(map[baselineKey]*models.AnomalyBaseline),
-	}
-}
-
-func (bt *baselineTracker) record(module, eventType string, at time.Time) bool {
-	k := baselineKey{module: module, eventType: eventType}
-	bt.mu.Lock()
-	defer bt.mu.Unlock()
-
-	cutoff := at.Add(-time.Duration(bt.windowH) * time.Hour)
-
-	// Prune old buckets and add current.
-	pruned := bt.windows[k][:0]
-	for _, b := range bt.windows[k] {
-		if b.at.After(cutoff) {
-			pruned = append(pruned, b)
-		}
-	}
-	bt.windows[k] = append(pruned, windowBucket{count: 1, at: at})
-
-	// Compute mean and stddev over the window (events per minute).
-	if len(bt.windows[k]) < 10 {
-		return false // too few samples to establish baseline
-	}
-
-	// Compute per-minute buckets.
-	minuteMap := make(map[int64]int)
-	for _, b := range bt.windows[k] {
-		min := b.at.Unix() / 60
-		minuteMap[min] += b.count
-	}
-	counts := make([]float64, 0, len(minuteMap))
-	for _, c := range minuteMap {
-		counts = append(counts, float64(c))
-	}
-	mean, stddev := meanStddev(counts)
-
-	// Update stored baseline.
-	bl := &models.AnomalyBaseline{
-		Module:      module,
-		EventType:   eventType,
-		WindowH:     bt.windowH,
-		Mean:        mean,
-		StdDev:      stddev,
-		SigmaThresh: bt.sigma,
-		LastUpdated: time.Now(),
-	}
-	bt.baselines[k] = bl
-
-	// Current minute rate.
-	currentMin := at.Unix() / 60
-	currentRate := float64(minuteMap[currentMin])
-
-	if stddev > 0 && (currentRate-mean)/stddev > bt.sigma {
-		return true // anomaly
-	}
-	return false
-}
-
-func (bt *baselineTracker) listBaselines() []models.AnomalyBaseline {
-	bt.mu.Lock()
-	defer bt.mu.Unlock()
-	out := make([]models.AnomalyBaseline, 0, len(bt.baselines))
-	for _, bl := range bt.baselines {
-		out = append(out, *bl)
-	}
-	return out
-}
-
-func meanStddev(values []float64) (float64, float64) {
-	if len(values) == 0 {
-		return 0, 0
-	}
-	sum := 0.0
-	for _, v := range values {
-		sum += v
-	}
-	mean := sum / float64(len(values))
-	if len(values) == 1 {
-		return mean, 0
-	}
-	variance := 0.0
-	for _, v := range values {
-		d := v - mean
-		variance += d * d
-	}
-	variance /= float64(len(values) - 1)
-	return mean, math.Sqrt(variance)
-}
-
-// ─── Pattern rules ────────────────────────────────────────────────────────────
-
-// patternWindow tracks events for pattern detection with a sliding time window.
-type patternWindow struct {
-	mu      sync.Mutex
-	entries map[string][]time.Time // key → []timestamp
-}
-
-func newPatternWindow() *patternWindow {
-	return &patternWindow{entries: make(map[string][]time.Time)}
-}
-
-func (pw *patternWindow) add(key string, at time.Time, window time.Duration) int {
-	pw.mu.Lock()
-	defer pw.mu.Unlock()
-	cutoff := at.Add(-window)
-	pruned := pw.entries[key][:0]
-	for _, t := range pw.entries[key] {
-		if t.After(cutoff) {
-			pruned = append(pruned, t)
-		}
-	}
-	pruned = append(pruned, at)
-	pw.entries[key] = pruned
-	return len(pruned)
-}
-
-// honeyLayerTracker tracks per-trace honey-token module hits.
-type honeyLayerTracker struct {
-	mu      sync.Mutex
-	modules map[string]map[string]struct{} // traceID → set of modules
-	times   map[string]time.Time
-}
-
-func newHoneyLayerTracker() *honeyLayerTracker {
-	return &honeyLayerTracker{
-		modules: make(map[string]map[string]struct{}),
-		times:   make(map[string]time.Time),
-	}
-}
-
-func (h *honeyLayerTracker) record(traceID, module string, at time.Time) (int, []string) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	// Expire entries older than 10 minutes.
-	cutoff := at.Add(-10 * time.Minute)
-	for tid, t := range h.times {
-		if t.Before(cutoff) {
-			delete(h.modules, tid)
-			delete(h.times, tid)
-		}
-	}
-	if h.modules[traceID] == nil {
-		h.modules[traceID] = make(map[string]struct{})
-	}
-	h.modules[traceID][module] = struct{}{}
-	h.times[traceID] = at
-
-	mods := make([]string, 0, len(h.modules[traceID]))
-	for m := range h.modules[traceID] {
-		mods = append(mods, m)
-	}
-	return len(mods), mods
 }
 
 // ─── Detector ─────────────────────────────────────────────────────────────────
@@ -256,7 +75,7 @@ func (d *Detector) Inspect(ev models.BastionEvent) {
 
 	// ── High-frequency user ───────────────────────────────────────────────────
 	if ev.UserID != "" && d.cfg.HighFreqUserLimit > 0 {
-		key := ev.TenantID + ":" + ev.UserID
+		key := clip(ev.TenantID) + ":" + clip(ev.UserID)
 		count := d.userWindow.add(key, at, time.Minute)
 		if count == d.cfg.HighFreqUserLimit {
 			d.fire(models.AnomalyEvent{
@@ -281,7 +100,7 @@ func (d *Detector) Inspect(ev models.BastionEvent) {
 				window = parsed
 			}
 		}
-		key := "block:" + ev.TenantID + ":" + ev.UserID
+		key := "block:" + clip(ev.TenantID) + ":" + clip(ev.UserID)
 		count := d.blockWindow.add(key, at, window)
 		if count >= d.cfg.RepeatedBlockCount {
 			d.fire(models.AnomalyEvent{
@@ -354,6 +173,16 @@ func (d *Detector) Inspect(ev models.BastionEvent) {
 				Evidence:    map[string]any{"hour": hour, "active_start": d.cfg.ActiveHoursStart, "active_end": d.cfg.ActiveHoursEnd},
 			})
 		}
+	}
+}
+
+// Stats describes the history each rule holds, for monitoring.
+func (d *Detector) Stats() []metrics.DetectorStats {
+	return []metrics.DetectorStats{
+		d.baseline.stats(),
+		d.userWindow.stats("high_freq_user"),
+		d.blockWindow.stats("repeated_block"),
+		d.honeyLayers.stats(),
 	}
 }
 

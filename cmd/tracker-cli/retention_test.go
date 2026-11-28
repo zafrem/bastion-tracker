@@ -1,6 +1,7 @@
 package main
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -23,5 +24,19 @@ func TestRetentionDays(t *testing.T) {
 		if got := retention(days); got != want {
 			t.Errorf("retention(%d) = %v, want %v", days, got, want)
 		}
+	}
+}
+
+func TestMetricsReportEveryDetector(t *testing.T) {
+	_, _, proc, _, _, _, _, _, _, det := buildComponents(config.Defaults())
+	var names []string
+	for _, source := range detectors(det, proc.BypassMonitor()) {
+		for _, st := range source() {
+			names = append(names, st.Detector)
+		}
+	}
+	want := []string{"baseline", "high_freq_user", "repeated_block", "honey_multi_layer", "pipeline_bypass"}
+	if !slices.Equal(names, want) {
+		t.Errorf("detectors reported: %v, want %v", names, want)
 	}
 }

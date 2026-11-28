@@ -22,6 +22,9 @@ func sources() metrics.Sources {
 		Monitor: func() metrics.MonitorStats {
 			return metrics.MonitorStats{PendingCheckpoints: 1, OldestPendingWaited: 90 * time.Second}
 		},
+		Detectors: []func() []metrics.DetectorStats{func() []metrics.DetectorStats {
+			return []metrics.DetectorStats{{Detector: "baseline", Keys: 2, Capacity: 1000, Evicted: 11}}
+		}},
 		NATS: []func() metrics.NATSStats{
 			func() metrics.NATSStats { return metrics.NATSStats{Client: "collector", Connected: true, Dropped: 7} },
 			func() metrics.NATSStats { return metrics.NATSStats{Client: "publisher"} },
@@ -46,6 +49,8 @@ func TestServer_ServesStateOnItsOwnPort(t *testing.T) {
 	_ = res.Body.Close()
 	for _, want := range []string{
 		`tracker_store_events 3`,
+		`tracker_detector_history_keys{detector="baseline"} 2`,
+		`tracker_detector_history_evicted_total{detector="baseline"} 11`,
 		`tracker_store_trace_capacity 20`,
 		`tracker_store_traces_evicted_total{reason="age"} 5`,
 		`tracker_store_traces_evicted_total{reason="capacity"} 6`,

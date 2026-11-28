@@ -250,6 +250,7 @@ func runServer(cmd *cobra.Command, args []string) error {
 	}
 
 	sources, restMonitoring := monitoring(cfg, s, mon, natsCollector, proc.Publisher(), excMgr)
+	sources.Detectors = detectors(anomalyDet, proc.BypassMonitor())
 	metricsHandler := metrics.Handler(sources)
 	restOpts := append(restMonitoring,
 		rest.WithCORSOrigins(cfg.Server.CORSAllowedOrigins), rest.WithTrustProxy(cfg.Server.TrustProxy),
@@ -337,6 +338,18 @@ func monitoring(cfg *config.Config, s *store.Store, mon *monitor.Manager, col *c
 		add("nats_exceptions", exc.Stats)
 	}
 	return src, opts
+}
+
+// detectors lists the enabled detection rules whose history the metrics report.
+func detectors(det *anomaly.Detector, bm *bypass.Monitor) []func() []metrics.DetectorStats {
+	var out []func() []metrics.DetectorStats
+	if det != nil {
+		out = append(out, det.Stats)
+	}
+	if bm != nil {
+		out = append(out, func() []metrics.DetectorStats { return []metrics.DetectorStats{bm.Stats()} })
+	}
+	return out
 }
 
 func runDemoServer(cmd *cobra.Command, args []string) error {

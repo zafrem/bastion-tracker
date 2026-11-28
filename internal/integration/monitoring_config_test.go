@@ -41,6 +41,9 @@ func exported(t *testing.T) map[string]bool {
 		},
 		Monitor: func() metrics.MonitorStats { return metrics.MonitorStats{} },
 		NATS:    []func() metrics.NATSStats{func() metrics.NATSStats { return metrics.NATSStats{Client: "collector"} }},
+		Detectors: []func() []metrics.DetectorStats{func() []metrics.DetectorStats {
+			return []metrics.DetectorStats{{Detector: "baseline"}}
+		}},
 	}).ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/metrics", nil))
 	body, _ := io.ReadAll(w.Body)
 

@@ -5,6 +5,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/zafrem/bastion-tracker/internal/bounded"
 	"github.com/zafrem/bastion-tracker/internal/models"
 )
 
@@ -13,25 +14,22 @@ type EventSink interface {
 	Process(ev models.BastionEvent)
 }
 
-type pipelineEntry struct {
-	pipelineType string
-	at           time.Time
-}
-
 // Monitor tracks per-tenant pipeline history and detects bypass anomalies.
 type Monitor struct {
 	mu              sync.Mutex
-	history         map[string][]pipelineEntry
+	history         *bounded.Map[string, tenantHistory]
 	sensitiveLabels map[string]struct{}
 	sink            EventSink
+	now             func() time.Time // replaced in tests
 }
 
 // New creates a Monitor. sensitiveLabels are label keys that indicate sensitive data.
 func New(sensitiveLabels []string, sink EventSink) *Monitor {
 	m := &Monitor{
-		history:         make(map[string][]pipelineEntry),
+		history:         bounded.New[string, tenantHistory](MaxTenants),
 		sensitiveLabels: make(map[string]struct{}),
 		sink:            sink,
+		now:             time.Now,
 	}
 	for _, l := range sensitiveLabels {
 		m.sensitiveLabels[l] = struct{}{}
@@ -48,16 +46,22 @@ func (m *Monitor) Check(ev models.BastionEvent) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	// Prune history entries older than 1 hour.
-	cutoff := time.Now().Add(-time.Hour)
-	hist := m.history[ev.TenantID]
-	pruned := hist[:0]
-	for _, e := range hist {
-		if e.at.After(cutoff) {
-			pruned = append(pruned, e)
-		}
+	// Update the tenant's history of the last hour; prior is what it held before this event.
+	now := m.now()
+	m.history.Expire(func(h *tenantHistory) bool { return now.Sub(h.lastSeen) > historyWindow })
+	tenant := ev.TenantID
+	if len(tenant) > maxTenantID {
+		tenant = string([]byte(tenant[:maxTenantID]))
 	}
-	m.history[ev.TenantID] = append(pruned, pipelineEntry{pipelineType: ev.PipelineType, at: ev.Timestamp})
+	h := m.history.Touch(tenant)
+	h.lastSeen = now
+	cutoff := now.Add(-historyWindow).Unix() / 60
+	h.prune(cutoff)
+	prior := h.sum
+	// A timestamp in the future counts as now, so that it ages like any other.
+	if minute := min(ev.Timestamp.Unix(), now.Unix()) / 60; minute > cutoff {
+		h.add(minute, ev.PipelineType == "full")
+	}
 
 	// Anomaly 1: event carries a sensitive label but vault was skipped.
 	if len(m.sensitiveLabels) > 0 && len(ev.ModulesSkipped) > 0 {
@@ -76,19 +80,9 @@ func (m *Monitor) Check(ev models.BastionEvent) {
 
 	// Anomaly 2: tenant used full pipeline ≥90% of recent history, then suddenly lite/minimal.
 	if ev.PipelineType == "lite" || ev.PipelineType == "minimal" {
-		hist = m.history[ev.TenantID]
-		prior := hist[:len(hist)-1] // exclude the entry we just added
-		if len(prior) >= 10 {
-			full := 0
-			for _, e := range prior {
-				if e.pipelineType == "full" {
-					full++
-				}
-			}
-			if float64(full)/float64(len(prior)) >= 0.9 {
-				m.emit(ev, "pipeline_downgrade_anomaly",
-					"tenant switched from full pipeline (≥90% history) to "+ev.PipelineType)
-			}
+		if prior.total >= 10 && float64(prior.full)/float64(prior.total) >= 0.9 {
+			m.emit(ev, "pipeline_downgrade_anomaly",
+				"tenant switched from full pipeline (≥90% history) to "+ev.PipelineType)
 		}
 	}
 }

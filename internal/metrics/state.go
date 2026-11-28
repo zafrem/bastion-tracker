@@ -32,6 +32,14 @@ type MonitorStats struct {
 	OldestPendingWaited time.Duration
 }
 
+// DetectorStats describes the history one detection rule holds.
+type DetectorStats struct {
+	Detector string // which rule
+	Keys     int    // users, tenants, traces or event kinds remembered
+	Capacity int
+	Evicted  int // keys forgotten to make room, since start
+}
+
 // NATSStats describes one NATS connection.
 type NATSStats struct {
 	Client     string // what the connection is for, e.g. "collector"
@@ -48,6 +56,8 @@ type Sources struct {
 	Store   func() StoreStats
 	Monitor func() MonitorStats
 	NATS    []func() NATSStats
+
+	Detectors []func() []DetectorStats
 }
 
 var (
@@ -66,6 +76,9 @@ var (
 	monSessions = desc("tracker_monitor_sessions", "Pipeline monitor sessions held in memory.")
 	monPending  = desc("tracker_monitor_pending_checkpoints", "Gate-mode checkpoints waiting for a decision.")
 	monOldest   = desc("tracker_monitor_oldest_pending_checkpoint_seconds", "How long the oldest pending checkpoint has waited.")
+	detKeys     = desc("tracker_detector_history_keys", "Keys a detection rule remembers.", "detector")
+	detCap      = desc("tracker_detector_history_capacity", "Most keys a detection rule remembers.", "detector")
+	detGone     = desc("tracker_detector_history_evicted_total", "Keys a detection rule forgot to make room.", "detector")
 	natsUp      = desc("tracker_nats_connected", "1 while the NATS connection is up.", "client")
 	natsReconn  = desc("tracker_nats_reconnects_total", "Times the NATS connection was re-established.", "client")
 	natsRecv    = desc("tracker_nats_messages_received_total", "Messages received from NATS.", "client")
@@ -85,7 +98,8 @@ func NewStateCollector(src Sources) prometheus.Collector { return stateCollector
 func (c stateCollector) Describe(ch chan<- *prometheus.Desc) {
 	for _, d := range []*prometheus.Desc{buildInfo, storeEvents, storeCap, storeTotal, storeTraces, storeLine,
 		traceCap, traceGone, traceCut, incidents,
-		alertsByS, activeAl, monSessions, monPending, monOldest, natsUp, natsReconn, natsRecv, natsDropped, natsPending} {
+		alertsByS, activeAl, monSessions, monPending, monOldest,
+		detKeys, detCap, detGone, natsUp, natsReconn, natsRecv, natsDropped, natsPending} {
 		ch <- d
 	}
 }
@@ -129,6 +143,13 @@ func (c stateCollector) Collect(ch chan<- prometheus.Metric) {
 		gauge(monSessions, float64(m.Sessions))
 		gauge(monPending, float64(m.PendingCheckpoints))
 		gauge(monOldest, m.OldestPendingWaited.Seconds())
+	}
+	for _, source := range c.src.Detectors {
+		for _, d := range source() {
+			gauge(detKeys, float64(d.Keys), d.Detector)
+			gauge(detCap, float64(d.Capacity), d.Detector)
+			counter(detGone, float64(d.Evicted), d.Detector)
+		}
 	}
 	for _, source := range c.src.NATS {
 		n := source()

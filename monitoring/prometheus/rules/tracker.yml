@@ -205,6 +205,14 @@ groups:
         annotations:
           summary: "Traces are pushed out of memory within an hour"
           description: "Raise storage.max_traces_memory if there is memory for it."
+      - alert: TrackerDetectorHistoryEvicted
+        expr: "sum by (instance, detector) (increase(tracker_detector_history_evicted_total[15m])) > 0"
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Detector {{ $labels.detector }} keeps forgetting history to make room"
+          description: "More users, tenants or event kinds are active than it remembers, so detections can be missed. Check for forged identifiers."
       - alert: TrackerGoroutinesHigh
         expr: "go_goroutines{job=\"tracker\"} > 10000"
         for: 10m

@@ -62,6 +62,9 @@ func New(
 // SetBypassMonitor attaches the bypass anomaly monitor.
 func (p *Processor) SetBypassMonitor(m *bypass.Monitor) { p.bypass = m }
 
+// BypassMonitor returns the attached bypass monitor (may be nil).
+func (p *Processor) BypassMonitor() *bypass.Monitor { return p.bypass }
+
 // SetPublisher attaches the NATS event publisher for tracker-originated events.
 func (p *Processor) SetPublisher(pub *events.Publisher) { p.pub = pub }
 

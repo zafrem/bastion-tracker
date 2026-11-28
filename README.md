@@ -113,6 +113,22 @@ measured from when Tracker last received something for the trace, not from event
 most 500 spans and 500 lineage entries; the rest are counted in `dropped_spans`, and the trace's status and
 duration are still updated. With steady traffic the count limit is usually reached long before the age limit.
 
+#### Detector history
+
+The anomaly and bypass rules remember a limited amount, at a cost per event that does not grow with traffic:
+
+| Rule | Remembers at most |
+|---|---|
+| Rate spike | 1,000 module and event-type pairs, counted per minute |
+| High-frequency user, repeated block | 100,000 users each; 10,000 events per user and 1,000,000 per rule |
+| Honey-token across modules | 10,000 traces for 10 minutes, 16 modules each |
+| Pipeline downgrade | 10,000 tenants, counted per minute for the last hour |
+
+Beyond a limit the least recently seen entry is forgotten (`tracker_detector_history_evicted_total`, alert
+`TrackerDetectorHistoryEvicted`), so its next events are judged without their past. The rate-spike and downgrade
+rules count by the minute and leave out the oldest, partial minute. A user's count stops at 10,000. The downgrade
+rule treats a timestamp in the future as now.
+
 #### Security settings
 
 | Setting | Default | Notes |
