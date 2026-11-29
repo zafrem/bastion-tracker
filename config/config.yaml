@@ -27,8 +27,12 @@ nats:
   max_pending: 100000
 
 storage:
-  postgresql_url: ""          # empty = in-memory (PoC mode)
-  retention_days: 30          # a trace and its lineage are removed after this long without activity (0 = no limit)
+  sqlite_path: ""             # save records to this file so they survive restarts, e.g. ./data/tracker.db
+                              # (empty = memory only; or set TRACKER_SQLITE_PATH). See docs/persistence.md
+  backup_dir: ""              # write a daily copy of the database here, ideally on another disk (7 are kept)
+  record_retention_days: 365  # database only: resolved alerts and incidents, triggers and logins (0 = forever)
+  retention_days: 30          # a trace and its lineage are removed after this long without activity, and events
+                              # leave the database at this age (0 = no limit)
   max_traces_memory: 50000    # most traces held; the longest-inactive one makes room. This is what bounds memory
   max_events_memory: 10000
   max_alerts_memory: 10000    # when full, resolved alerts make room first, then the oldest of the least severe

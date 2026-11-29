@@ -1,12 +1,12 @@
-// Package users provides an in-memory, thread-safe store for Tracker's admin
-// user management. It is seeded from configuration at startup; runtime changes
-// live in memory only — consistent with Tracker's PoC in-memory ring-buffer
-// store — and reset on restart. PostgreSQL-backed persistence is a future target.
+// Package users provides a thread-safe store for Tracker's admin user
+// management. It is seeded from configuration at startup; changes made at run
+// time are saved when persistence is on, and otherwise reset on restart.
 package users
 
 import (
 	"crypto/subtle"
 	"errors"
+	"log"
 	"sort"
 	"strings"
 	"sync"
@@ -63,8 +63,66 @@ func (r *record) toUser() User {
 
 // Manager is a concurrency-safe collection of users.
 type Manager struct {
-	mu    sync.RWMutex
-	users map[string]*record
+	mu       sync.RWMutex
+	users    map[string]*record
+	observer func(name string, saved *Saved)
+	saving   sync.Mutex // so that the observer hears of changes in order
+}
+
+// Saved is a user as it is stored between runs. The password is only ever a bcrypt hash.
+type Saved struct {
+	Name      string    `json:"name"`
+	Role      string    `json:"role"`
+	Hash      string    `json:"hash"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+// SetObserver is told of every change made at run time; saved is nil when the user was deleted. Set it before the
+// manager is in use.
+func (m *Manager) SetObserver(o func(name string, saved *Saved)) { m.observer = o }
+
+// Restore applies a change saved earlier on top of the configured users; nil removes the user.
+func (m *Manager) Restore(name string, saved *Saved) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if saved == nil {
+		delete(m.users, name)
+		return
+	}
+	m.users[name] = &record{name: name, role: saved.Role, secret: saved.Hash, hashed: true,
+		createdAt: saved.CreatedAt, updatedAt: saved.UpdatedAt}
+}
+
+// notify reports a user's present state after a change that succeeded. A configured plain-text password is
+// hashed first.
+func (m *Manager) notify(name string, failed *error) {
+	if m.observer == nil || *failed != nil {
+		return
+	}
+	m.saving.Lock()
+	defer m.saving.Unlock()
+	m.mu.RLock()
+	var r record
+	held, ok := m.users[name]
+	if ok {
+		r = *held
+	}
+	m.mu.RUnlock()
+	if !ok {
+		m.observer(name, nil)
+		return
+	}
+	hash := r.secret
+	if !r.hashed {
+		h, err := bcrypt.GenerateFromPassword([]byte(r.secret), bcrypt.DefaultCost)
+		if err != nil {
+			log.Printf("[users] a change to a user was not saved: %v", err)
+			return
+		}
+		hash = string(h)
+	}
+	m.observer(name, &Saved{Name: r.name, Role: r.role, Hash: hash, CreatedAt: r.createdAt, UpdatedAt: r.updatedAt})
 }
 
 // New builds a Manager seeded from the configured user list. Entries with an
@@ -133,7 +191,7 @@ func (m *Manager) Verify(name, password string) (role string, ok bool) {
 }
 
 // Create adds a new user with a bcrypt-hashed password.
-func (m *Manager) Create(name, password, role string) (User, error) {
+func (m *Manager) Create(name, password, role string) (_ User, err error) {
 	if strings.TrimSpace(name) == "" {
 		return User{}, ErrEmptyName
 	}
@@ -147,6 +205,7 @@ func (m *Manager) Create(name, password, role string) (User, error) {
 	if err != nil {
 		return User{}, err
 	}
+	defer m.notify(name, &err) // runs after the lock is released
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if _, exists := m.users[name]; exists {
@@ -159,10 +218,11 @@ func (m *Manager) Create(name, password, role string) (User, error) {
 }
 
 // UpdateRole changes a user's role. Demoting the last admin is refused.
-func (m *Manager) UpdateRole(name, role string) (User, error) {
+func (m *Manager) UpdateRole(name, role string) (_ User, err error) {
 	if !validRole(role) {
 		return User{}, ErrInvalidRole
 	}
+	defer m.notify(name, &err)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	r, ok := m.users[name]
@@ -178,7 +238,7 @@ func (m *Manager) UpdateRole(name, role string) (User, error) {
 }
 
 // SetPassword replaces a user's password with a fresh bcrypt hash.
-func (m *Manager) SetPassword(name, password string) error {
+func (m *Manager) SetPassword(name, password string) (err error) {
 	if password == "" {
 		return ErrEmptyPassword
 	}
@@ -186,6 +246,7 @@ func (m *Manager) SetPassword(name, password string) error {
 	if err != nil {
 		return err
 	}
+	defer m.notify(name, &err)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	r, ok := m.users[name]
@@ -199,7 +260,8 @@ func (m *Manager) SetPassword(name, password string) error {
 }
 
 // Delete removes a user. Removing the last admin is refused to avoid lockout.
-func (m *Manager) Delete(name string) error {
+func (m *Manager) Delete(name string) (err error) {
+	defer m.notify(name, &err)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	r, ok := m.users[name]

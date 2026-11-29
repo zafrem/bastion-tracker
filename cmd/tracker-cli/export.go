@@ -44,7 +44,12 @@ func startExport(cfg config.ExportConfig, s *store.Store) (*export.Exporter, err
 		return nil, nil
 	}
 	e := export.New(export.Options{QueueRecords: cfg.QueueSize}, sinks...)
-	s.SetObserver(e.Export)
+	s.AddObserver(func(kind string, at time.Time, record any) {
+		switch kind { // honey-tokens are secrets, and their triggers already arrive as events
+		case export.Event, export.Alert, export.Incident, export.Login:
+			e.Export(kind, at, record)
+		}
+	})
 	for _, sink := range sinks {
 		log.Printf("[export] sending records to %s", sink.Name())
 	}

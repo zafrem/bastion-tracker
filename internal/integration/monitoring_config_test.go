@@ -44,7 +44,8 @@ func exported(t *testing.T) map[string]bool {
 		Detectors: []func() []metrics.DetectorStats{func() []metrics.DetectorStats {
 			return []metrics.DetectorStats{{Detector: "baseline"}}
 		}},
-		Exports: func() []metrics.ExportStats { return []metrics.ExportStats{{Sink: "file"}} },
+		Exports:  func() []metrics.ExportStats { return []metrics.ExportStats{{Sink: "file"}} },
+		Database: func() metrics.DatabaseStats { return metrics.DatabaseStats{Backups: true} },
 	}).ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/metrics", nil))
 	body, _ := io.ReadAll(w.Body)
 

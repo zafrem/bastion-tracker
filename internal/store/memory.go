@@ -41,7 +41,12 @@ type Store struct {
 
 	now func() time.Time // replaced in tests
 
-	observer atomic.Pointer[Observer] // told of every record taken in or changed (see observer.go)
+	observers atomic.Pointer[[]Observer] // told of every record taken in or changed (see observer.go)
+	restored  int                        // events put back at start, which monitoring does not count as received
+
+	// changes is held while a record with a present state is changed and its observers are told, so that they
+	// hear of changes in the order they happened.
+	changes sync.Mutex
 
 	// Login audit trail — last 10 000 entries (ring-style via slice cap)
 	loginAudit []models.LoginAuditEvent
@@ -78,7 +83,7 @@ func (s *Store) Stats() metrics.StoreStats {
 	st := metrics.StoreStats{
 		Events:        min(s.count, s.maxEvents),
 		EventCapacity: s.maxEvents,
-		EventsWritten: s.count,
+		EventsWritten: s.count - s.restored,
 		Traces:        s.traceCount,
 		LineageTraces: s.lineageCount,
 
@@ -194,14 +199,17 @@ func matchEvent(ev models.BastionEvent, q models.QueryRequest) bool {
 // ─── Traces ───────────────────────────────────────────────────────────────────
 
 // UpsertTrace adds or updates a trace from an incoming event.
-func (s *Store) UpsertTrace(ev models.BastionEvent) {
+func (s *Store) UpsertTrace(ev models.BastionEvent) { s.UpsertTraceAt(ev, s.now()) }
+
+// UpsertTraceAt is UpsertTrace for an event Tracker received at the given time, used when restoring saved events.
+func (s *Store) UpsertTraceAt(ev models.BastionEvent, received time.Time) {
 	if ev.TraceID == "" {
 		return
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	rec := s.recordLocked(ev.TraceID)
+	rec := s.recordLocked(ev.TraceID, received)
 	tr := rec.trace
 	if tr == nil {
 		tr = &models.Trace{
@@ -418,6 +426,8 @@ func incidentRank(inc *models.Incident) int {
 
 // AddIncident stores a copy of inc. When the store is full, see WithRecordLimits.
 func (s *Store) AddIncident(inc *models.Incident) {
+	s.changes.Lock()
+	defer s.changes.Unlock()
 	s.mu.Lock()
 	kept := keptIncident(*inc)
 	s.incidents.put(kept.IncidentID, incidentRank(kept), kept)
@@ -439,6 +449,8 @@ func (s *Store) GetIncident(id string) (*models.Incident, bool) {
 
 // UpdateIncident replaces a stored incident. It reports false, and stores nothing, if it is no longer held.
 func (s *Store) UpdateIncident(inc *models.Incident) bool {
+	s.changes.Lock()
+	defer s.changes.Unlock()
 	s.mu.Lock()
 	if _, ok := s.incidents.get(inc.IncidentID); !ok {
 		s.mu.Unlock()
@@ -469,6 +481,8 @@ func alertRank(al *models.Alert) int {
 
 // AddAlert stores a copy of al. When the store is full, see WithRecordLimits.
 func (s *Store) AddAlert(al *models.Alert) {
+	s.changes.Lock()
+	defer s.changes.Unlock()
 	s.mu.Lock()
 	kept := keptAlert(*al)
 	s.alerts.put(kept.AlertID, alertRank(kept), kept)
@@ -503,6 +517,8 @@ func (s *Store) changeAlert(id string, change func(al *models.Alert, now time.Ti
 }
 
 func (s *Store) AcknowledgeAlert(id string) bool {
+	s.changes.Lock()
+	defer s.changes.Unlock()
 	return s.changeAlert(id, func(al *models.Alert, now time.Time) bool {
 		al.Status = models.AlertAcknowledged
 		al.AckedAt = &now
@@ -511,6 +527,8 @@ func (s *Store) AcknowledgeAlert(id string) bool {
 }
 
 func (s *Store) ResolveAlert(id string) bool {
+	s.changes.Lock()
+	defer s.changes.Unlock()
 	return s.changeAlert(id, func(al *models.Alert, now time.Time) bool {
 		al.Status = models.AlertResolved
 		al.ResolvedAt = &now
@@ -520,6 +538,8 @@ func (s *Store) ResolveAlert(id string) bool {
 
 // EscalateAlert raises a firing alert to critical and returns it as escalated.
 func (s *Store) EscalateAlert(id string) (models.Alert, bool) {
+	s.changes.Lock()
+	defer s.changes.Unlock()
 	var escalated models.Alert
 	ok := s.changeAlert(id, func(al *models.Alert, now time.Time) bool {
 		if al.Status != models.AlertFiring {
@@ -547,9 +567,43 @@ func (s *Store) GetAlert(id string) (*models.Alert, bool) {
 // ─── Honey-tokens ─────────────────────────────────────────────────────────────
 
 func (s *Store) AddToken(tok *models.HoneyToken) {
+	s.changes.Lock()
+	defer s.changes.Unlock()
 	s.mu.Lock()
 	s.tokens[tok.TokenID] = tok
+	record := *tok
 	s.mu.Unlock()
+	s.observe("token", time.Now(), record)
+}
+
+// RestoreTrigger adds a trigger saved earlier. The token's counters were saved with the token.
+func (s *Store) RestoreTrigger(tr models.HoneyTokenTrigger) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.addTriggerLocked(tr)
+}
+
+// FinishRestore is called once saved records have been put back. What was left behind in doing so is not counted
+// as lost since this start.
+func (s *Store) FinishRestore() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.expireLocked(s.now())
+	s.restored = s.count
+	s.expired, s.evicted, s.spansDropped, s.lineageDropped, s.triggersEvicted = 0, 0, 0, 0, 0
+	s.alerts.evictedResolved, s.alerts.evictedUnresolved = 0, 0
+	s.incidents.evictedResolved, s.incidents.evictedUnresolved = 0, 0
+}
+
+func (s *Store) addTriggerLocked(tr models.HoneyTokenTrigger) {
+	log := s.triggers[tr.TokenID]
+	if log == nil {
+		log = &triggerLog{}
+		s.triggers[tr.TokenID] = log
+	}
+	if log.add(tr) {
+		s.triggersEvicted++
+	}
 }
 
 func (s *Store) GetToken(id string) (*models.HoneyToken, bool) {
@@ -574,33 +628,37 @@ func (s *Store) ListTokens() []models.HoneyToken {
 }
 
 func (s *Store) DeleteToken(id string) bool {
+	s.changes.Lock()
+	defer s.changes.Unlock()
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	_, ok := s.tokens[id]
 	if ok {
 		delete(s.tokens, id)
+	}
+	s.mu.Unlock()
+	if ok {
+		s.observe("token_deleted", time.Now(), id)
 	}
 	return ok
 }
 
 func (s *Store) RecordTrigger(tr models.HoneyTokenTrigger) {
+	s.changes.Lock()
+	defer s.changes.Unlock()
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	tok, ok := s.tokens[tr.TokenID]
 	if !ok {
+		s.mu.Unlock()
 		return
 	}
 	now := tr.TriggeredAt
 	tok.TriggerCount++
 	tok.LastTriggered = &now
-	log := s.triggers[tr.TokenID]
-	if log == nil {
-		log = &triggerLog{}
-		s.triggers[tr.TokenID] = log
-	}
-	if log.add(tr) {
-		s.triggersEvicted++
-	}
+	s.addTriggerLocked(tr)
+	token := *tok
+	s.mu.Unlock()
+	s.observe("trigger", time.Now(), tr)
+	s.observe("token", time.Now(), token)
 }
 
 func (s *Store) TokenTriggers(tokenID string) []models.HoneyTokenTrigger {
@@ -627,12 +685,17 @@ func (s *Store) AllTriggers() []models.HoneyTokenTrigger {
 
 // AddChunkLineage records a single retrieved chunk for a trace.
 func (s *Store) AddChunkLineage(traceID string, entry models.ChunkLineageEntry) {
+	s.AddChunkLineageAt(traceID, entry, s.now())
+}
+
+// AddChunkLineageAt is AddChunkLineage for a chunk Tracker received at the given time.
+func (s *Store) AddChunkLineageAt(traceID string, entry models.ChunkLineageEntry, received time.Time) {
 	if traceID == "" {
 		return
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	rec := s.recordLocked(traceID)
+	rec := s.recordLocked(traceID, received)
 	if len(rec.lineage) >= MaxLineagePerTrace {
 		s.lineageDropped++
 		return

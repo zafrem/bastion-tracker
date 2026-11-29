@@ -45,7 +45,22 @@ func (m *Monitor) Check(ev models.BastionEvent) {
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	prior := m.recordLocked(ev)
+	m.detectLocked(ev, prior)
+}
 
+// Replay rebuilds the monitor's history from an event seen before, without reporting anything.
+func (m *Monitor) Replay(ev models.BastionEvent) {
+	if ev.TenantID == "" || ev.PipelineType == "" {
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.recordLocked(ev)
+}
+
+// recordLocked adds an event to its tenant's history and returns what the history held before.
+func (m *Monitor) recordLocked(ev models.BastionEvent) pipelineCount {
 	// Update the tenant's history of the last hour; prior is what it held before this event.
 	now := m.now()
 	m.history.Expire(func(h *tenantHistory) bool { return now.Sub(h.lastSeen) > historyWindow })
@@ -62,7 +77,11 @@ func (m *Monitor) Check(ev models.BastionEvent) {
 	if minute := min(ev.Timestamp.Unix(), now.Unix()) / 60; minute > cutoff {
 		h.add(minute, ev.PipelineType == "full")
 	}
+	return prior
+}
 
+// detectLocked reports what is unusual about an event, given its tenant's history before it.
+func (m *Monitor) detectLocked(ev models.BastionEvent, prior pipelineCount) {
 	// Anomaly 1: event carries a sensitive label but vault was skipped.
 	if len(m.sensitiveLabels) > 0 && len(ev.ModulesSkipped) > 0 {
 		for k := range ev.Labels {

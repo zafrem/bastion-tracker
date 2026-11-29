@@ -42,9 +42,8 @@ type traceRecord struct {
 	lastActive time.Time
 }
 
-// recordLocked returns the record for a trace that has just had activity, creating it if necessary.
-func (s *Store) recordLocked(id string) *traceRecord {
-	now := s.now()
+// recordLocked returns the record for a trace that had activity at now, creating it if necessary.
+func (s *Store) recordLocked(id string, now time.Time) *traceRecord {
 	s.expireLocked(now)
 	if el, ok := s.traces[id]; ok {
 		s.activity.MoveToBack(el)

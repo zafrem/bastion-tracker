@@ -98,3 +98,13 @@ func (m *Manager) SeedDefaults() {
 	m.Create("Fake Customer Record", "Hong Gildong with fake SSN in customer DB",
 		"customer_database", models.HoneyTokenIdentity)
 }
+
+// Resume continues numbering after the highest ID number used before, so that IDs are not given out twice.
+func (m *Manager) Resume(lastID int64) {
+	for {
+		cur := m.seq.Load()
+		if lastID <= cur || m.seq.CompareAndSwap(cur, lastID) {
+			return
+		}
+	}
+}

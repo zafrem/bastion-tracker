@@ -35,7 +35,7 @@ authentication**; if you expose them, put them behind a proxy that has it.
 |---|---|
 | `/v1/health/live` | The process answers. Use for liveness. |
 | `/v1/health/ready` | The API can serve. It deliberately ignores NATS: REST and gRPC ingestion still work without it. |
-| `/v1/health` | `status` is `ok`, or `degraded` while a NATS connection is down; `checks` says which. Always HTTP 200. |
+| `/v1/health` | `status` is `ok`, or `degraded` while a NATS connection is down or the database cannot be written; `checks` says which. Always HTTP 200. |
 
 ## Metrics
 
@@ -49,6 +49,7 @@ the port is taken); `expose_on_rest` also serves `/v1/metrics` on the public RES
 | APIs | `http_requests_total`, `http_request_duration_seconds`, `http_requests_in_flight`, `grpc_requests_total`, `grpc_request_duration_seconds`, `panics_total` |
 | Security | `alerts_fired_total`, `alerts`, `active_alerts`, `incidents`, `incidents_created_total`, `honey_token_triggers_total`, `anomalies_total`, `logins_total` |
 | Log export | `export_records_total`, `export_failures_total`, `export_queue_records` |
+| Database | `db_changes_total`, `db_write_failures_total`, `db_pending_changes`, `db_size_bytes`, `db_last_backup_timestamp_seconds` (only when a [database](../docs/persistence.md) is configured) |
 | Delivery | `notifications_total`, `websocket_connections`, `websocket_broadcasts_total`, `broadcast_dropped_total` |
 | State | `store_events`, `store_event_capacity`, `store_events_written_total`, `store_traces`, `store_trace_capacity`, `store_traces_evicted_total`, `store_trace_items_dropped_total`, `store_lineage_traces`, `monitor_sessions`, `monitor_pending_checkpoints`, `monitor_oldest_pending_checkpoint_seconds`, `store_record_capacity`, `store_records_evicted_total`, `store_honey_triggers_evicted_total`, `detector_history_keys`, `detector_history_capacity`, `detector_history_evicted_total`, `build_info` |
 
@@ -59,7 +60,8 @@ limited number of distinct values (24, 200 and 12); anything beyond that, or mal
 
 ## What this does not cover
 
-- **State is in memory.** A restart empties events, traces, alerts and incidents, and resets counters.
+- **State is in memory unless a database is configured** ([docs/persistence.md](../docs/persistence.md)). Without one,
+  a restart empties events, traces, alerts and incidents. Counters reset either way.
 - **Memory limits count records, not bytes.** Events, traces, lineage, detector history, alerts, incidents and
   honey-token triggers are limited (see the Tracker README), but the size of an event's data is not.
   `TrackerMemoryHigh` warns.

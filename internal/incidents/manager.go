@@ -106,3 +106,13 @@ func (m *Manager) Resolve(incidentID, notes string) (*models.Incident, bool) {
 	kept, ok := m.store.GetIncident(incidentID)
 	return kept, ok
 }
+
+// Resume continues numbering after the highest ID number used before, so that IDs are not given out twice.
+func (m *Manager) Resume(lastID int64) {
+	for {
+		cur := m.seq.Load()
+		if lastID <= cur || m.seq.CompareAndSwap(cur, lastID) {
+			return
+		}
+	}
+}

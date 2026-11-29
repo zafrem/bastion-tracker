@@ -235,6 +235,29 @@ groups:
         annotations:
           summary: "Records for {{ $labels.sink }} are being lost"
           description: "The queue is full or the destination rejects them. They are not sent again."
+      - alert: TrackerDatabaseWriteFailing
+        expr: "sum by (instance) (increase(tracker_db_write_failures_total[5m])) > 0"
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Tracker cannot write its database"
+          description: "New records exist only in memory and a restart loses them. Check the disk; Tracker's log names the error."
+      - alert: TrackerDatabaseLosingRecords
+        expr: "sum by (instance) (increase(tracker_db_changes_total{result=\"dropped\"}[10m])) > 0"
+        labels:
+          severity: critical
+        annotations:
+          summary: "Records are not being saved to the database"
+          description: "Too many changes are waiting to be written, so new ones are dropped. They are gone after a restart."
+      - alert: TrackerDatabaseBackupStale
+        expr: "time() - tracker_db_last_backup_timestamp_seconds > 129600"
+        for: 1h
+        labels:
+          severity: warning
+        annotations:
+          summary: "No database backup for more than 36 hours"
+          description: "Check that the backup directory is writable and has room; Tracker's log names the error."
       - alert: TrackerGoroutinesHigh
         expr: "go_goroutines{job=\"tracker\"} > 10000"
         for: 10m

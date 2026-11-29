@@ -31,8 +31,9 @@ type Detector struct {
 	honeyLayers *honeyLayerTracker
 	sink        Sink
 
-	mu       sync.Mutex
-	detected []models.AnomalyEvent
+	mu        sync.Mutex
+	detected  []models.AnomalyEvent
+	replaying bool // history is being rebuilt: report nothing (see Replay)
 }
 
 // New creates a Detector with the given configuration and anomaly sink.
@@ -198,10 +199,27 @@ func (d *Detector) Recent() []models.AnomalyEvent {
 	return out
 }
 
-func (d *Detector) fire(ev models.AnomalyEvent) {
-	metrics.Anomalies.WithLabelValues(ev.Pattern, ev.Severity).Inc()
+// Replay rebuilds the detector's history from an event seen before, without reporting anything. It must not run
+// at the same time as Inspect: call it before live events arrive.
+func (d *Detector) Replay(ev models.BastionEvent) {
+	d.setReplaying(true)
+	defer d.setReplaying(false)
+	d.Inspect(ev)
+}
 
+func (d *Detector) setReplaying(on bool) {
 	d.mu.Lock()
+	d.replaying = on
+	d.mu.Unlock()
+}
+
+func (d *Detector) fire(ev models.AnomalyEvent) {
+	d.mu.Lock()
+	if d.replaying {
+		d.mu.Unlock()
+		return
+	}
+	metrics.Anomalies.WithLabelValues(ev.Pattern, ev.Severity).Inc()
 	// Keep last 1000 events in memory.
 	if len(d.detected) >= 1000 {
 		d.detected = d.detected[1:]

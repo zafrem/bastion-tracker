@@ -50,6 +50,7 @@ type options struct {
 	metrics      http.Handler
 	noMetrics    bool
 	dependencies []dependency
+	users        *users.Manager
 }
 
 // Option customises the REST server.
@@ -64,6 +65,12 @@ func WithCORSOrigins(origins []string) Option {
 // WithTrustProxy makes the server honour X-Forwarded-For / X-Real-IP.
 func WithTrustProxy(trust bool) Option {
 	return func(o *options) { o.trustProxy = trust }
+}
+
+// WithUsers shares a user manager with the caller, which may restore and save its users. Without it the server
+// makes its own from the configuration.
+func WithUsers(m *users.Manager) Option {
+	return func(o *options) { o.users = m }
 }
 
 // WithExceptions enables the exception-management endpoints.
@@ -136,7 +143,14 @@ func New(
 	if authCfg != nil {
 		seedUsers = authCfg.Users
 	}
-	userMgr := users.New(seedUsers)
+	srv := &Server{port: port}
+	for _, o := range opts {
+		o(&srv.opts)
+	}
+	userMgr := srv.opts.users
+	if userMgr == nil {
+		userMgr = users.New(seedUsers)
+	}
 
 	hh := &handlers{
 		store:     s,
@@ -153,10 +167,6 @@ func New(
 		mon:       mon,
 		anomaly:   anomalyDet,
 		users:     userMgr,
-	}
-	srv := &Server{port: port}
-	for _, o := range opts {
-		o(&srv.opts)
 	}
 	hh.exceptions = srv.opts.exceptions
 	hh.dependencies = srv.opts.dependencies

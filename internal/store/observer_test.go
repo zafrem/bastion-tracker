@@ -11,7 +11,7 @@ func TestObserver_SeesEveryRecordAndChange(t *testing.T) {
 	s := New(10)
 	var kinds []string
 	var statuses []string
-	s.SetObserver(func(kind string, at time.Time, record any) {
+	s.AddObserver(func(kind string, at time.Time, record any) {
 		if at.IsZero() {
 			t.Errorf("%s: no time", kind)
 		}
@@ -45,10 +45,18 @@ func TestObserver_SeesEveryRecordAndChange(t *testing.T) {
 	equal(t, "kinds", kinds, wantKinds)
 	equal(t, "statuses", statuses, wantStatuses)
 
-	s.SetObserver(nil)
-	s.AddEvent(models.BastionEvent{EventID: "e2"})
-	if len(kinds) != len(wantKinds) {
-		t.Error("a removed observer was still told")
+	// Every observer is told.
+	second := 0
+	s.AddObserver(func(string, time.Time, any) { second++ })
+	kinds = nil
+	s.AddToken(&models.HoneyToken{TokenID: "HT-1"})
+	s.RecordTrigger(models.HoneyTokenTrigger{TokenID: "HT-1", TriggeredAt: time.Now()})
+	s.DeleteToken("HT-1")
+	s.DeleteToken("HT-1")
+	s.RecordTrigger(models.HoneyTokenTrigger{TokenID: "HT-1"})
+	equal(t, "token kinds", kinds, []string{"token", "trigger", "token", "token_deleted"})
+	if second != 4 {
+		t.Errorf("the second observer was told %d times, want 4", second)
 	}
 }
 

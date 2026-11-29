@@ -133,8 +133,16 @@ type NATSConfig struct {
 }
 
 type StorageConfig struct {
-	PostgreSQLURL string `yaml:"postgresql_url"`
-	// RetentionDays removes a trace, with its lineage, once it has been inactive this long (0 = no age limit).
+	// SQLitePath saves records to this file, so that they survive a restart (empty = memory only; env
+	// TRACKER_SQLITE_PATH).
+	SQLitePath string `yaml:"sqlite_path"`
+	// BackupDir receives a daily copy of the database (empty = no backups).
+	BackupDir string `yaml:"backup_dir"`
+	// RecordRetentionDays is how long the database keeps resolved alerts and incidents, honey-token triggers and
+	// logins (0 = forever). RetentionDays covers events.
+	RecordRetentionDays int `yaml:"record_retention_days"`
+	// RetentionDays removes a trace, with its lineage, once it has been inactive this long, and removes events from
+	// the database once they are this old (0 = no age limit).
 	RetentionDays int `yaml:"retention_days"`
 	// MaxTraces is the most traces held in memory; the longest-inactive one makes room (0 = 50000).
 	MaxTraces       int `yaml:"max_traces_memory"`
@@ -255,11 +263,12 @@ func Defaults() *Config {
 			MaxPending: 100000,
 		},
 		Storage: StorageConfig{
-			RetentionDays:   30,
-			MaxTraces:       50000,
-			MaxEventsMemory: 10000,
-			MaxAlerts:       10000,
-			MaxIncidents:    10000,
+			RetentionDays:       30,
+			RecordRetentionDays: 365,
+			MaxTraces:           50000,
+			MaxEventsMemory:     10000,
+			MaxAlerts:           10000,
+			MaxIncidents:        10000,
 		},
 		Realtime: RealtimeConfig{
 			MaxConnections:    1000,
@@ -335,6 +344,9 @@ func Load(path string) (*Config, error) {
 	}
 	if v := os.Getenv("TRACKER_AUDIT_SECRET"); v != "" {
 		cfg.Storage.AuditSecret = v
+	}
+	if v := os.Getenv("TRACKER_SQLITE_PATH"); v != "" {
+		cfg.Storage.SQLitePath = v
 	}
 	if v := os.Getenv("TRACKER_EXCEPTIONS_SIGNING_KEY"); v != "" {
 		cfg.Exceptions.SigningKey = v

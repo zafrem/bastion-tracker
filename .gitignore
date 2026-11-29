@@ -37,3 +37,6 @@ bin/
 # OS junk
 .DS_Store
 Thumbs.db
+
+# A local database (storage.sqlite_path)
+/data/

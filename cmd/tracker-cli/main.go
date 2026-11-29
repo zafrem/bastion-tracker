@@ -33,6 +33,7 @@ import (
 	"github.com/zafrem/bastion-tracker/internal/notify"
 	"github.com/zafrem/bastion-tracker/internal/processor"
 	"github.com/zafrem/bastion-tracker/internal/store"
+	"github.com/zafrem/bastion-tracker/internal/users"
 	"github.com/zafrem/bastion-tracker/internal/validator"
 )
 
@@ -224,6 +225,25 @@ func runServer(cmd *cobra.Command, args []string) error {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
+	// Saved records are put back first, before anything else observes the store (so that they are not exported
+	// again) and before any event can arrive. Queued changes are saved after the last one.
+	userMgr := users.New(cfg.Auth.Users)
+	db, err := startDatabase(ctx, cfg.Storage, persisted{store: s, proc: proc, alerts: al, incidents: inc,
+		tokens: ht, users: userMgr, anomaly: anomalyDet})
+	if err != nil {
+		return err
+	}
+	if db != nil {
+		defer func() {
+			flushCtx, done := context.WithTimeout(context.Background(), databaseFlushTimeout)
+			defer done()
+			if err := db.Close(flushCtx); err != nil {
+				log.Printf("[database] %q", err.Error()) // #nosec G706 -- quoted
+			}
+		}()
+		go db.Maintain(ctx, maintenanceInterval)
+	}
+
 	// Log export is set up before any event can arrive, and flushed after the last one.
 	exporter, err := startExport(cfg.Export, s)
 	if err != nil {
@@ -270,8 +290,12 @@ func runServer(cmd *cobra.Command, args []string) error {
 	if exporter != nil {
 		sources.Exports = exporter.Stats
 	}
+	if db != nil {
+		sources.Database = db.Stats
+		restMonitoring = append(restMonitoring, rest.WithDependency("database", db.Healthy))
+	}
 	metricsHandler := metrics.Handler(sources)
-	restOpts := append(restMonitoring,
+	restOpts := append(restMonitoring, rest.WithUsers(userMgr),
 		rest.WithCORSOrigins(cfg.Server.CORSAllowedOrigins), rest.WithTrustProxy(cfg.Server.TrustProxy),
 		rest.WithExceptions(excMgr), rest.WithMetricsHandler(metricsHandler))
 	if !cfg.Metrics.ExposeOnREST {

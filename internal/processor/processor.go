@@ -135,25 +135,7 @@ func (p *Processor) Process(ev models.BastionEvent) {
 	p.store.UpsertTrace(ev)
 
 	// MR-05-003: extract chunk lineage from navigator.chunk_retrieved events.
-	if ev.EventType == "chunk_retrieved" && ev.TraceID != "" {
-		entry := models.ChunkLineageEntry{
-			TenantID: ev.TenantID,
-		}
-		if v, ok := ev.Data["chunk_id"].(string); ok {
-			entry.ChunkID = v
-		}
-		if v, ok := ev.Data["document_id"].(string); ok {
-			entry.DocumentID = v
-		}
-		if v, ok := ev.Data["score"].(float64); ok {
-			entry.Score = v
-		}
-		if v, ok := ev.Data["rank"].(float64); ok {
-			entry.Rank = int(v)
-		}
-		if v, ok := ev.Data["collection"].(string); ok {
-			entry.Collection = v
-		}
+	if entry, ok := lineageOf(ev); ok {
 		p.store.AddChunkLineage(ev.TraceID, entry)
 	}
 
@@ -202,6 +184,43 @@ func (p *Processor) Process(ev models.BastionEvent) {
 	}
 
 	processed(module, start)
+}
+
+// lineageOf returns the chunk a chunk_retrieved event describes.
+func lineageOf(ev models.BastionEvent) (models.ChunkLineageEntry, bool) {
+	entry := models.ChunkLineageEntry{TenantID: ev.TenantID}
+	if ev.EventType != "chunk_retrieved" || ev.TraceID == "" {
+		return entry, false
+	}
+	if v, ok := ev.Data["chunk_id"].(string); ok {
+		entry.ChunkID = v
+	}
+	if v, ok := ev.Data["document_id"].(string); ok {
+		entry.DocumentID = v
+	}
+	if v, ok := ev.Data["score"].(float64); ok {
+		entry.Score = v
+	}
+	if v, ok := ev.Data["rank"].(float64); ok {
+		entry.Rank = int(v)
+	}
+	if v, ok := ev.Data["collection"].(string); ok {
+		entry.Collection = v
+	}
+	return entry, true
+}
+
+// Restore puts an event saved earlier back into the store, with its trace and lineage, as Tracker received it at
+// the given time. Nothing is detected, alerted or broadcast: that happened when the event first arrived.
+func (p *Processor) Restore(ev models.BastionEvent, received time.Time) {
+	p.store.AddEvent(ev)
+	if events.IsOwnReport(ev.Module, ev.EventType) {
+		return
+	}
+	p.store.UpsertTraceAt(ev, received)
+	if entry, ok := lineageOf(ev); ok {
+		p.store.AddChunkLineageAt(ev.TraceID, entry, received)
+	}
 }
 
 // processed records that an event has been handled.

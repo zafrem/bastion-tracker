@@ -99,7 +99,8 @@ The embedded dashboard is served by the REST server at http://localhost:8080/.
 (`config.yaml` also defines `ui_port: 3000`, but it is currently unused — the UI
 runs on `server.rest_port`.)
 
-Storage defaults to in-memory (PoC mode); set `storage.postgresql_url` to enable PostgreSQL.
+Storage is in memory by default. Set `storage.sqlite_path` to keep records across restarts
+([docs/persistence.md](docs/persistence.md)).
 
 #### What Tracker accepts and acts on
 
@@ -142,7 +143,7 @@ When a limit is reached, resolved records are removed first, longest-resolved fi
 severe (`info`, `warning`, `error`, `critical`). A new one less severe than everything held is not kept, though
 its notifications are still sent. Removed alerts and incidents return `404`. Lists are newest first. Dropped
 records are counted in `tracker_store_records_evicted_total`; the alert `TrackerUnresolvedRecordsEvicted` fires
-for unresolved ones. There is no age limit for these records.
+for unresolved ones. In memory there is no age limit for these records.
 
 Each honey-token keeps its first 100 and latest 900 triggers; `trigger_count` counts all of them. Long text from
 events is cut: names and IDs to 256 bytes, titles and descriptions to 1 KiB, incident notes to 8 KiB.
@@ -187,6 +188,12 @@ docker compose --profile monitoring up -d --build
 
 Alerts are not delivered anywhere until you configure a receiver. See [monitoring/README.md](monitoring/README.md).
 
+### Keeping records across restarts
+
+Set `storage.sqlite_path` (or `TRACKER_SQLITE_PATH`) to save events, alerts, incidents, honey-tokens, logins and
+user changes in a SQLite file, with optional daily backups. It is off by default and needs no database server. See
+[docs/persistence.md](docs/persistence.md).
+
 ### Log export (SIEM)
 
 Events, alerts, incidents and login records can be written to a JSON Lines file (for Snowflake, or any log
@@ -196,6 +203,7 @@ collector) and posted to Splunk's HTTP Event Collector. Both are off by default.
 ## Documentation
 - [Monitoring](monitoring/README.md)
 - [Log export (SIEM)](docs/log-export.md)
+- [Saving records (SQLite)](docs/persistence.md)
 - [Design Document](DESIGN.md)
 - [SRS Document (v3)](docs/14_module_tracker_srs_v3.md)
 

@@ -66,6 +66,17 @@ type ExportStats struct {
 	Failures uint64 // failed send attempts
 }
 
+// DatabaseStats describes saving to the database.
+type DatabaseStats struct {
+	Pending    int    // changes waiting to be saved
+	Saved      uint64 // changes saved, since start
+	Dropped    uint64 // changes lost because the queue was full or Tracker stopped
+	Failures   uint64 // failed writes
+	SizeBytes  int64
+	Backups    bool      // whether backups are configured
+	LastBackup time.Time // zero if there is none
+}
+
 // Sources provides current state. Nil entries are skipped.
 type Sources struct {
 	Version string
@@ -75,6 +86,7 @@ type Sources struct {
 
 	Detectors []func() []DetectorStats
 	Exports   func() []ExportStats
+	Database  func() DatabaseStats
 }
 
 var (
@@ -102,6 +114,11 @@ var (
 	expRecords  = desc("tracker_export_records_total", "Records for a log destination, by result: sent, dropped or rejected.", "sink", "result")
 	expFailures = desc("tracker_export_failures_total", "Failed attempts to send to a log destination.", "sink")
 	expQueue    = desc("tracker_export_queue_records", "Records waiting to be sent to a log destination.", "sink")
+	dbChanges   = desc("tracker_db_changes_total", "Records and changes for the database, by result: saved or dropped.", "result")
+	dbFailures  = desc("tracker_db_write_failures_total", "Failed writes to the database.")
+	dbPending   = desc("tracker_db_pending_changes", "Records and changes waiting to be saved.")
+	dbSize      = desc("tracker_db_size_bytes", "Disk space the database takes.")
+	dbBackup    = desc("tracker_db_last_backup_timestamp_seconds", "When the latest backup was made; 0 if none. Absent without a backup directory.")
 	natsUp      = desc("tracker_nats_connected", "1 while the NATS connection is up.", "client")
 	natsReconn  = desc("tracker_nats_reconnects_total", "Times the NATS connection was re-established.", "client")
 	natsRecv    = desc("tracker_nats_messages_received_total", "Messages received from NATS.", "client")
@@ -123,7 +140,7 @@ func (c stateCollector) Describe(ch chan<- *prometheus.Desc) {
 		traceCap, traceGone, traceCut, incidents,
 		alertsByS, activeAl, monSessions, monPending, monOldest,
 		recordCap, recordGone, triggerGone, detKeys, detCap, detGone, natsUp, natsReconn, natsRecv, natsDropped, natsPending,
-		expRecords, expFailures, expQueue} {
+		expRecords, expFailures, expQueue, dbChanges, dbFailures, dbPending, dbSize, dbBackup} {
 		ch <- d
 	}
 }
@@ -189,6 +206,21 @@ func (c stateCollector) Collect(ch chan<- prometheus.Metric) {
 			counter(expRecords, float64(x.Rejected), x.Sink, "rejected")
 			counter(expFailures, float64(x.Failures), x.Sink)
 			gauge(expQueue, float64(x.Queued), x.Sink)
+		}
+	}
+	if c.src.Database != nil {
+		db := c.src.Database()
+		counter(dbChanges, float64(db.Saved), "saved")
+		counter(dbChanges, float64(db.Dropped), "dropped")
+		counter(dbFailures, float64(db.Failures))
+		gauge(dbPending, float64(db.Pending))
+		gauge(dbSize, float64(db.SizeBytes))
+		if db.Backups {
+			at := 0.0
+			if !db.LastBackup.IsZero() && db.LastBackup.Unix() > 0 {
+				at = float64(db.LastBackup.Unix())
+			}
+			gauge(dbBackup, at)
 		}
 	}
 	for _, source := range c.src.NATS {

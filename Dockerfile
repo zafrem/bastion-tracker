@@ -9,7 +9,8 @@ FROM alpine:3.22
 # Apply the distribution's security fixes on top of the (periodically rebuilt) base image.
 RUN apk upgrade --no-cache \
     && apk add --no-cache ca-certificates curl \
-    && addgroup -S -g 10001 app && adduser -S -u 10001 -G app app
+    && addgroup -S -g 10001 app && adduser -S -u 10001 -G app app \
+    && install -d -o app -g app -m 700 /var/lib/tracker
 COPY --from=builder /bin/tracker-cli /usr/local/bin/tracker-cli
 USER app
 EXPOSE 8080 9090 9091
