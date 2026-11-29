@@ -94,7 +94,7 @@ func (d *Detector) Inspect(ev models.BastionEvent) {
 	}
 
 	// ── Repeated block ────────────────────────────────────────────────────────
-	if ev.Status == "blocked" && ev.UserID != "" && d.cfg.RepeatedBlockCount > 0 {
+	if ev.CountsAsBlock() && ev.UserID != "" && d.cfg.RepeatedBlockCount > 0 {
 		window := 5 * time.Minute
 		if d.cfg.RepeatedBlockWindow != "" {
 			if parsed, err := time.ParseDuration(d.cfg.RepeatedBlockWindow); err == nil {

@@ -51,7 +51,7 @@ func TestDetector_Disabled_NoFire(t *testing.T) {
 	d := New(cfg, sink)
 
 	for i := 0; i < 100; i++ {
-		d.Inspect(ev("sentinel", "input_validated", "blocked", "t1", "u1", "tr1"))
+		d.Inspect(ev("sentinel", "injection_blocked", "blocked", "t1", "u1", "tr1"))
 	}
 	if len(sink.events) > 0 {
 		t.Fatalf("disabled detector fired %d events", len(sink.events))
@@ -129,7 +129,7 @@ func TestDetector_RepeatedBlock_FiresAtThreshold(t *testing.T) {
 	d := New(cfg, sink)
 
 	for i := 0; i < 3; i++ {
-		d.Inspect(ev("sentinel", "input_validated", "blocked", "acme", "attacker", ""))
+		d.Inspect(ev("sentinel", "injection_blocked", "blocked", "acme", "attacker", ""))
 	}
 
 	if len(anomalyByPattern(sink.events, "repeated_block")) == 0 {
@@ -159,7 +159,7 @@ func TestDetector_RepeatedBlock_SeverityIsCritical(t *testing.T) {
 	d := New(cfg, sink)
 
 	for i := 0; i < 2; i++ {
-		d.Inspect(ev("sentinel", "input_validated", "blocked", "acme", "bad_actor", ""))
+		d.Inspect(ev("sentinel", "injection_blocked", "blocked", "acme", "bad_actor", ""))
 	}
 
 	hits := anomalyByPattern(sink.events, "repeated_block")
@@ -342,7 +342,7 @@ func TestDetector_DetectedEventsStored(t *testing.T) {
 	d := New(cfg, sink)
 
 	for i := 0; i < 2; i++ {
-		d.Inspect(ev("sentinel", "input_validated", "blocked", "acme", "x", ""))
+		d.Inspect(ev("sentinel", "injection_blocked", "blocked", "acme", "x", ""))
 	}
 
 	if len(sink.events) == 0 {

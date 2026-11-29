@@ -755,7 +755,7 @@ func (s *Store) DashboardSummary() models.DashboardSummary {
 		moduleCounts[ev.Module]++
 		if ev.Timestamp.After(cutoff1h) {
 			count1h++
-			if ev.Status == "blocked" {
+			if ev.CountsAsBlock() {
 				blocked1h++
 			}
 		}
@@ -857,7 +857,7 @@ func (s *Store) TenantActivity(tenantID string) models.TenantActivity {
 			continue
 		}
 		count1h++
-		if ev.Status == "blocked" {
+		if ev.CountsAsBlock() {
 			blocked1h++
 		}
 		if cat, ok := ev.Labels["category"]; ok && cat != "" {

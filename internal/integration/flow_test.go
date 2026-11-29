@@ -208,7 +208,7 @@ func TestFlow_RepeatedBlock_TriggersCriticalAnomaly(t *testing.T) {
 
 	// Same user blocked 3 times within the window → repeated_block (critical).
 	for i := 0; i < 3; i++ {
-		r.proc.Process(evt("sentinel", "input_validated", "blocked", "", "acme", "attacker"))
+		r.proc.Process(evt("sentinel", "injection_blocked", "blocked", "", "acme", "attacker"))
 	}
 
 	hits := filterAnomalies(r.anomalies, "repeated_block")
@@ -242,7 +242,7 @@ func TestFlow_DashboardSummary_ReflectsActivity(t *testing.T) {
 	for i := 0; i < 3; i++ {
 		r.proc.Process(evt("sentinel", "input_validated", "passed", "", "acme", "alice"))
 	}
-	r.proc.Process(evt("sentinel", "input_validated", "blocked", "", "acme", "bob"))
+	r.proc.Process(evt("sentinel", "injection_blocked", "blocked", "", "acme", "bob"))
 
 	sum := r.store.DashboardSummary()
 	if sum.EventCount1h < 4 {

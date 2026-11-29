@@ -37,6 +37,13 @@ type BastionEvent struct {
 	Signature      string            `json:"signature,omitempty"` // HMAC-SHA256 audit integrity seal
 }
 
+// CountsAsBlock reports whether the event is to be counted as a blocked request or response. Sentinel's
+// input_validated says "blocked" too, but each blocked input also has an event saying why (injection_blocked or
+// request_blocked), and that one is counted.
+func (e BastionEvent) CountsAsBlock() bool {
+	return e.Status == "blocked" && !(e.Module == "sentinel" && e.EventType == "input_validated")
+}
+
 // UnmarshalJSON handles the Foundation schema's int64 UnixNano timestamp as
 // well as RFC3339 strings from legacy sources.
 func (e *BastionEvent) UnmarshalJSON(data []byte) error {
