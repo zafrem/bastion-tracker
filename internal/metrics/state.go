@@ -56,6 +56,16 @@ type NATSStats struct {
 	Pending    int    // messages waiting to be processed
 }
 
+// ExportStats describes delivery to one log destination.
+type ExportStats struct {
+	Sink     string
+	Queued   int    // records waiting to be sent
+	Sent     uint64 // records delivered, since start
+	Dropped  uint64 // records discarded because the queue was full or Tracker stopped
+	Rejected uint64 // records the destination would not accept
+	Failures uint64 // failed send attempts
+}
+
 // Sources provides current state. Nil entries are skipped.
 type Sources struct {
 	Version string
@@ -64,6 +74,7 @@ type Sources struct {
 	NATS    []func() NATSStats
 
 	Detectors []func() []DetectorStats
+	Exports   func() []ExportStats
 }
 
 var (
@@ -88,6 +99,9 @@ var (
 	detKeys     = desc("tracker_detector_history_keys", "Keys a detection rule remembers.", "detector")
 	detCap      = desc("tracker_detector_history_capacity", "Most keys a detection rule remembers.", "detector")
 	detGone     = desc("tracker_detector_history_evicted_total", "Keys a detection rule forgot to make room.", "detector")
+	expRecords  = desc("tracker_export_records_total", "Records for a log destination, by result: sent, dropped or rejected.", "sink", "result")
+	expFailures = desc("tracker_export_failures_total", "Failed attempts to send to a log destination.", "sink")
+	expQueue    = desc("tracker_export_queue_records", "Records waiting to be sent to a log destination.", "sink")
 	natsUp      = desc("tracker_nats_connected", "1 while the NATS connection is up.", "client")
 	natsReconn  = desc("tracker_nats_reconnects_total", "Times the NATS connection was re-established.", "client")
 	natsRecv    = desc("tracker_nats_messages_received_total", "Messages received from NATS.", "client")
@@ -108,7 +122,8 @@ func (c stateCollector) Describe(ch chan<- *prometheus.Desc) {
 	for _, d := range []*prometheus.Desc{buildInfo, storeEvents, storeCap, storeTotal, storeTraces, storeLine,
 		traceCap, traceGone, traceCut, incidents,
 		alertsByS, activeAl, monSessions, monPending, monOldest,
-		recordCap, recordGone, triggerGone, detKeys, detCap, detGone, natsUp, natsReconn, natsRecv, natsDropped, natsPending} {
+		recordCap, recordGone, triggerGone, detKeys, detCap, detGone, natsUp, natsReconn, natsRecv, natsDropped, natsPending,
+		expRecords, expFailures, expQueue} {
 		ch <- d
 	}
 }
@@ -165,6 +180,15 @@ func (c stateCollector) Collect(ch chan<- prometheus.Metric) {
 			gauge(detKeys, float64(d.Keys), d.Detector)
 			gauge(detCap, float64(d.Capacity), d.Detector)
 			counter(detGone, float64(d.Evicted), d.Detector)
+		}
+	}
+	if c.src.Exports != nil {
+		for _, x := range c.src.Exports() {
+			counter(expRecords, float64(x.Sent), x.Sink, "sent")
+			counter(expRecords, float64(x.Dropped), x.Sink, "dropped")
+			counter(expRecords, float64(x.Rejected), x.Sink, "rejected")
+			counter(expFailures, float64(x.Failures), x.Sink)
+			gauge(expQueue, float64(x.Queued), x.Sink)
 		}
 	}
 	for _, source := range c.src.NATS {

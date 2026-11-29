@@ -48,6 +48,7 @@ the port is taken); `expose_on_rest` also serves `/v1/metrics` on the public RES
 | NATS | `nats_connected`, `nats_reconnects_total`, `nats_messages_received_total`, `nats_messages_dropped_total`, `nats_pending_messages`, `nats_decode_errors_total`, `events_published_total` |
 | APIs | `http_requests_total`, `http_request_duration_seconds`, `http_requests_in_flight`, `grpc_requests_total`, `grpc_request_duration_seconds`, `panics_total` |
 | Security | `alerts_fired_total`, `alerts`, `active_alerts`, `incidents`, `incidents_created_total`, `honey_token_triggers_total`, `anomalies_total`, `logins_total` |
+| Log export | `export_records_total`, `export_failures_total`, `export_queue_records` |
 | Delivery | `notifications_total`, `websocket_connections`, `websocket_broadcasts_total`, `broadcast_dropped_total` |
 | State | `store_events`, `store_event_capacity`, `store_events_written_total`, `store_traces`, `store_trace_capacity`, `store_traces_evicted_total`, `store_trace_items_dropped_total`, `store_lineage_traces`, `monitor_sessions`, `monitor_pending_checkpoints`, `monitor_oldest_pending_checkpoint_seconds`, `store_record_capacity`, `store_records_evicted_total`, `store_honey_triggers_evicted_total`, `detector_history_keys`, `detector_history_capacity`, `detector_history_evicted_total`, `build_info` |
 

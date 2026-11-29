@@ -187,8 +187,15 @@ docker compose --profile monitoring up -d --build
 
 Alerts are not delivered anywhere until you configure a receiver. See [monitoring/README.md](monitoring/README.md).
 
+### Log export (SIEM)
+
+Events, alerts, incidents and login records can be written to a JSON Lines file (for Snowflake, or any log
+collector) and posted to Splunk's HTTP Event Collector. Both are off by default. See
+[docs/log-export.md](docs/log-export.md).
+
 ## Documentation
 - [Monitoring](monitoring/README.md)
+- [Log export (SIEM)](docs/log-export.md)
 - [Design Document](DESIGN.md)
 - [SRS Document (v3)](docs/14_module_tracker_srs_v3.md)
 

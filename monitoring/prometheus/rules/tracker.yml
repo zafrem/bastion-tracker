@@ -220,6 +220,21 @@ groups:
         annotations:
           summary: "Detector {{ $labels.detector }} keeps forgetting history to make room"
           description: "More users, tenants or event kinds are active than it remembers, so detections can be missed. Check for forged identifiers."
+      - alert: TrackerExportFailing
+        expr: "sum by (instance, sink) (increase(tracker_export_failures_total[5m])) > 0"
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Sending logs to {{ $labels.sink }} keeps failing"
+          description: "Records wait in memory and are dropped once the queue is full. Tracker's log names the error."
+      - alert: TrackerExportLosingRecords
+        expr: "sum by (instance, sink) (increase(tracker_export_records_total{result=~\"dropped|rejected\"}[10m])) > 0"
+        labels:
+          severity: warning
+        annotations:
+          summary: "Records for {{ $labels.sink }} are being lost"
+          description: "The queue is full or the destination rejects them. They are not sent again."
       - alert: TrackerGoroutinesHigh
         expr: "go_goroutines{job=\"tracker\"} > 10000"
         for: 10m

@@ -78,6 +78,20 @@ metrics:
   port: 9091
   expose_on_rest: false    # also serve /v1/metrics on the REST port, where it is public
 
+# Log export to a SIEM (see docs/log-export.md). Off until a path or URL is set.
+export:
+  file:
+    path: ""               # JSON Lines, e.g. /var/log/bastion/tracker.jsonl
+    max_size_mb: 100
+    max_files: 10
+    rotate_every: ""       # also rotate by age, e.g. 1h
+  splunk:
+    url: ""                # HTTP Event Collector, e.g. https://splunk.example:8088
+    token: ""              # prefer TRACKER_SPLUNK_HEC_TOKEN
+    index: ""
+    ca_file: ""
+  queue_size: 10000
+
 # Scoped exceptions: signed by Tracker and pushed to modules (see docs/23_cross_exceptions_and_user_notices.md).
 # Off unless a key is set. Generate with `tracker-cli exceptions keygen`; prefer the env var for the secret.
 exceptions:

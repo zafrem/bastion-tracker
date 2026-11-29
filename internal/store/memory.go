@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/zafrem/bastion-tracker/internal/metrics"
@@ -39,6 +40,8 @@ type Store struct {
 	triggersEvicted int
 
 	now func() time.Time // replaced in tests
+
+	observer atomic.Pointer[Observer] // told of every record taken in or changed (see observer.go)
 
 	// Login audit trail — last 10 000 entries (ring-style via slice cap)
 	loginAudit []models.LoginAuditEvent
@@ -107,10 +110,11 @@ func (s *Store) Stats() metrics.StoreStats {
 // AddEvent writes an event into the ring buffer.
 func (s *Store) AddEvent(ev models.BastionEvent) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	s.events[s.head] = ev
 	s.head = (s.head + 1) % s.maxEvents
 	s.count++
+	s.mu.Unlock()
+	s.observe("event", ev.Timestamp, ev)
 }
 
 // GetEvent returns a single event by its ID, or (nil, false) if not found.
@@ -415,9 +419,11 @@ func incidentRank(inc *models.Incident) int {
 // AddIncident stores a copy of inc. When the store is full, see WithRecordLimits.
 func (s *Store) AddIncident(inc *models.Incident) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	kept := keptIncident(*inc)
 	s.incidents.put(kept.IncidentID, incidentRank(kept), kept)
+	record := *kept
+	s.mu.Unlock()
+	s.observe("incident", time.Now(), record)
 }
 
 func (s *Store) GetIncident(id string) (*models.Incident, bool) {
@@ -434,12 +440,15 @@ func (s *Store) GetIncident(id string) (*models.Incident, bool) {
 // UpdateIncident replaces a stored incident. It reports false, and stores nothing, if it is no longer held.
 func (s *Store) UpdateIncident(inc *models.Incident) bool {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	if _, ok := s.incidents.get(inc.IncidentID); !ok {
+		s.mu.Unlock()
 		return false
 	}
 	kept := keptIncident(*inc)
 	s.incidents.put(kept.IncidentID, incidentRank(kept), kept)
+	record := *kept
+	s.mu.Unlock()
+	s.observe("incident", time.Now(), record)
 	return true
 }
 
@@ -461,9 +470,11 @@ func alertRank(al *models.Alert) int {
 // AddAlert stores a copy of al. When the store is full, see WithRecordLimits.
 func (s *Store) AddAlert(al *models.Alert) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	kept := keptAlert(*al)
 	s.alerts.put(kept.AlertID, alertRank(kept), kept)
+	record := *kept
+	s.mu.Unlock()
+	s.observe("alert", time.Now(), record)
 }
 
 // ListAlerts returns the alerts, newest first.
@@ -478,12 +489,16 @@ func (s *Store) ListAlerts(statusFilter string) []models.Alert {
 // changeAlert applies change to a stored alert; change reports whether it applied.
 func (s *Store) changeAlert(id string, change func(al *models.Alert, now time.Time) bool) bool {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	al, ok := s.alerts.get(id)
-	if !ok || !change(al, time.Now()) {
+	now := time.Now()
+	if !ok || !change(al, now) {
+		s.mu.Unlock()
 		return false
 	}
 	s.alerts.rerank(id, alertRank(al))
+	record := *al
+	s.mu.Unlock()
+	s.observe("alert", now, record)
 	return true
 }
 
@@ -864,11 +879,12 @@ func (s *Store) EventsPage(q models.QueryRequest, cursor string, limit int) mode
 // RecordLogin appends a login audit event; trims to last 10 000.
 func (s *Store) RecordLogin(ev models.LoginAuditEvent) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	if len(s.loginAudit) >= 10000 {
 		s.loginAudit = s.loginAudit[1:]
 	}
 	s.loginAudit = append(s.loginAudit, ev)
+	s.mu.Unlock()
+	s.observe("login", ev.Timestamp, ev)
 }
 
 // RecentLogins returns the last n login audit events.

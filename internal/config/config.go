@@ -26,6 +26,7 @@ type Config struct {
 	Monitor       MonitorConfig       `yaml:"monitor"`
 	Anomaly       AnomalyConfig       `yaml:"anomaly"`
 	Exceptions    ExceptionsConfig    `yaml:"exceptions"`
+	Export        ExportConfig        `yaml:"export"`
 	// DevMode skips ValidateSecurity so the demo runs with built-in keys and
 	// seed users. Never enable in production.
 	DevMode bool `yaml:"dev_mode"`
@@ -42,6 +43,31 @@ type ExceptionsConfig struct {
 	// PreviousPublicKeys (comma-separated) lets Tracker still load state saved
 	// under an earlier signing key after a rotation.
 	PreviousPublicKeys string `yaml:"previous_public_keys"`
+}
+
+// ExportConfig sends events, alerts, incidents and login records to outside log destinations, such as a SIEM.
+// Each destination is off until its path or URL is set. See docs/log-export.md.
+type ExportConfig struct {
+	File   ExportFileConfig   `yaml:"file"`
+	Splunk ExportSplunkConfig `yaml:"splunk"`
+	// QueueSize is the most records waiting for each destination (0 = 10000); further ones are dropped.
+	QueueSize int `yaml:"queue_size"`
+}
+
+// ExportFileConfig writes JSON Lines to a file.
+type ExportFileConfig struct {
+	Path        string `yaml:"path"`
+	MaxSizeMB   int    `yaml:"max_size_mb"`  // rotate at this size (0 = 100)
+	MaxFiles    int    `yaml:"max_files"`    // rotated files kept (0 = 10)
+	RotateEvery string `yaml:"rotate_every"` // also rotate by age, e.g. "1h" (empty = by size only)
+}
+
+// ExportSplunkConfig posts to a Splunk HTTP Event Collector.
+type ExportSplunkConfig struct {
+	URL    string `yaml:"url"`
+	Token  string `yaml:"token"` // env TRACKER_SPLUNK_HEC_TOKEN
+	Index  string `yaml:"index"`
+	CAFile string `yaml:"ca_file"`
 }
 
 // AnomalyConfig controls the statistical and pattern-based anomaly detector.
@@ -312,6 +338,9 @@ func Load(path string) (*Config, error) {
 	}
 	if v := os.Getenv("TRACKER_EXCEPTIONS_SIGNING_KEY"); v != "" {
 		cfg.Exceptions.SigningKey = v
+	}
+	if v := os.Getenv("TRACKER_SPLUNK_HEC_TOKEN"); v != "" {
+		cfg.Export.Splunk.Token = v
 	}
 	if v := os.Getenv("TRACKER_JWT_SECRET"); v != "" {
 		cfg.Auth.JWTSecret = v

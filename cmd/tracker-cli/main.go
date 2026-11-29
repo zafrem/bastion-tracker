@@ -224,6 +224,21 @@ func runServer(cmd *cobra.Command, args []string) error {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
+	// Log export is set up before any event can arrive, and flushed after the last one.
+	exporter, err := startExport(cfg.Export, s)
+	if err != nil {
+		return err
+	}
+	if exporter != nil {
+		defer func() {
+			flushCtx, done := context.WithTimeout(context.Background(), exportFlushTimeout)
+			defer done()
+			if err := exporter.Close(flushCtx); err != nil {
+				log.Printf("[export] %q", err.Error()) // #nosec G706 -- quoted
+			}
+		}()
+	}
+
 	// NATS is optional. A server that is down is retried in the background; monitoring reports it meanwhile.
 	var natsCollector *collector.NATSCollector
 	if cfg.NATS.URL != "" {
@@ -252,6 +267,9 @@ func runServer(cmd *cobra.Command, args []string) error {
 
 	sources, restMonitoring := monitoring(cfg, s, mon, natsCollector, proc.Publisher(), excMgr)
 	sources.Detectors = detectors(anomalyDet, proc.BypassMonitor())
+	if exporter != nil {
+		sources.Exports = exporter.Stats
+	}
 	metricsHandler := metrics.Handler(sources)
 	restOpts := append(restMonitoring,
 		rest.WithCORSOrigins(cfg.Server.CORSAllowedOrigins), rest.WithTrustProxy(cfg.Server.TrustProxy),

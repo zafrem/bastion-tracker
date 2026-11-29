@@ -14,6 +14,8 @@ services:
       - CONFIG_PATH=/etc/tracker/config.yaml
       # Required: signs the audit log (>= 32 bytes), e.g. TRACKER_AUDIT_SECRET=$(openssl rand -hex 32)
       - TRACKER_AUDIT_SECRET=${TRACKER_AUDIT_SECRET:?set TRACKER_AUDIT_SECRET (>= 32 bytes)}
+      # Only needed for Splunk log export (docs/log-export.md).
+      - TRACKER_SPLUNK_HEC_TOKEN=${TRACKER_SPLUNK_HEC_TOKEN:-}
     depends_on:
       nats:
         condition: service_healthy
