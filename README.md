@@ -1,14 +1,16 @@
 # Bastion-Tracker (Module D)
 
 ## Overview
-**Bastion-Tracker** is the central observability and governance module for the Bastion-RAG framework. It provides real-time visualization of request flows, immutable audit logging, and honey-token intrusion detection.
+**Bastion-Tracker** is the central observability and governance module for the Bastion-RAG framework. It provides real-time visualization of request flows, signed audit records, alerting, and honey-token intrusion detection.
 
 Tracker acts as the "control center" for the entire RAG pipeline, allowing operators to monitor system health and security events across all modules (Sentinel, Vault, Navigator, Anchor).
 
 ## Key Features
 - **Real-time Flow Visualization:** Live streaming of requests moving through the Bastion-RAG modules via WebSocket.
 - **System Topology:** Module health and connectivity derived from recent event windows.
-- **Audit Logging:** Structured storage of all security-relevant events with configurable retention.
+- **Audit Logging:** Security events with an HMAC signature and configurable retention; optionally saved in SQLite.
+- **SIEM Export:** JSON Lines file and Splunk HTTP Event Collector.
+- **Monitoring:** Prometheus metrics, alert rules, Alertmanager routing and a Grafana dashboard.
 - **Data Lineage Tracking:** Trace how data flows through the pipeline, queryable by `trace_id`, `user_id`, or audit scope.
 - **Honey-token Detection:** Monitoring of decoy data; access triggers high-severity alerts.
 - **Pipeline Variation Tracking:** Visualizes different pipeline paths (Full, Lite, Minimal) based on configuration.
@@ -19,7 +21,7 @@ Tracker acts as the "control center" for the entire RAG pipeline, allowing opera
 - **Event Collector:** Receives events from all modules via NATS (primary) or gRPC/REST (fallback).
 - **Trace Aggregator:** Correlates spans into end-to-end request traces.
 - **WebSocket Hub:** Pushes live events to connected clients for real-time monitoring.
-- **Storage Engine:** In-memory ring buffer for PoC; PostgreSQL is the production target.
+- **Storage Engine:** Bounded in-memory stores that serve every read, with an optional SQLite file behind them.
 - **Metrics:** Prometheus-compatible metrics endpoint.
 - **Web UI ("Control Center"):** A single self-contained `index.html` (Vanilla JS/CSS/SVG, zero dependencies) embedded into the Go binary via `go:embed` and served directly by the REST server — no separate Node/React build step.
 
@@ -29,18 +31,18 @@ Tracker acts as the "control center" for the entire RAG pipeline, allowing opera
              v  (NATS / gRPC / REST)
       [Event Collector]
              |
-      [Trace Aggregator] ----> [In-memory Ring Buffer / PostgreSQL*]
-             |
+      [Trace Aggregator] ----> [Memory] ----> [SQLite file, optional]
+             |                    |
+             |                    +----------> [JSON Lines file / Splunk, optional]
       [WebSocket Hub]    ----> [Prometheus / Metrics]
              |
              v
-      [Web UI (Vanilla JS / React*)]
+      [Web UI (Vanilla JS)]
 ```
-*\* PostgreSQL and React are production targets; the PoC uses an in-memory store and a zero-dependency Vanilla JS UI.*
 
 ## Getting Started
 ### Prerequisites
-- Go 1.21+
+- Go 1.26+
 - NATS Server (optional; gRPC/REST fallback available)
 
 ### Build
@@ -92,12 +94,13 @@ Default ports (see [`config/config.yaml`](config/config.yaml)):
 |---------|------|
 | REST API + Web UI | 8080 |
 | gRPC | 9090 |
-| WebSocket | 8081 |
+| WebSocket (`/ws/events`) | 8080, the REST port |
 | Metrics (Prometheus) | 9091 |
 
 The embedded dashboard is served by the REST server at http://localhost:8080/.
-(`config.yaml` also defines `ui_port: 3000`, but it is currently unused — the UI
-runs on `server.rest_port`.)
+(`config.yaml` also defines `websocket_port: 8081` and `ui_port: 3000`; both are unused — the WebSocket and the UI
+run on `server.rest_port`.) Sentinel's default ports are also 8080 and 9090: on one machine, move Tracker with
+`TRACKER_REST_PORT` and `TRACKER_GRPC_PORT`.
 
 Storage is in memory by default. Set `storage.sqlite_path` to keep records across restarts
 ([docs/persistence.md](docs/persistence.md)).
@@ -168,7 +171,7 @@ rule treats a timestamp in the future as now.
 
 | Setting | Default | Notes |
 |---|---|---|
-| `storage.audit_secret` / `TRACKER_AUDIT_SECRET` | none | **Required**, at least 32 bytes. The audit log is HMAC-signed with it; the former built-in key is gone because signatures made with a public key are forgeable |
+| `storage.audit_secret` / `TRACKER_AUDIT_SECRET` | none | **Required**, at least 32 bytes. Each event is HMAC-signed with it (ID, time, module, type, tenant, severity and status; not the user or the data, and deletions are not detected). The former built-in key is gone because signatures made with a public key are forgeable |
 | `auth.enabled` | `false` | When true, `auth.jwt_secret` / `TRACKER_JWT_SECRET` (at least 32 bytes) is required, and every `auth.users` password must be a bcrypt hash |
 | `server.cors_allowed_origins` | `[]` | CORS allowlist; empty sends no CORS headers; `"*"` allows any origin |
 | `server.trust_proxy` | `false` | Honour `X-Forwarded-For` / `X-Real-IP` only when behind a trusted proxy |
