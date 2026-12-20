@@ -217,3 +217,7 @@ collector) and posted to Splunk's HTTP Event Collector. Both are off by default.
 
 ## License
 Apache License 2.0
+
+---
+
+References: [Data Lineage Tracking](https://codeforlife.dev/bastion-rag-5-tracker-data-lineage-tracking/) ([KO](https://codeforlife.dev/bastion-rag-5-tracker-%eb%8d%b0%ec%9d%b4%ed%84%b0-%eb%a6%ac%eb%8b%88%ec%a7%80-%ec%b6%94%ec%a0%81/)) · [Honey-Token Injection](https://codeforlife.dev/bastion-rag-5-tracker-honey-token-injection/) ([KO](https://codeforlife.dev/bastion-rag-5-tracker-honey-token-%ec%a3%bc%ec%9e%85/)) · [Bastion-RAG](https://codeforlife.dev/bastion-project-security-rag/) · [codeforlife.dev](https://codeforlife.dev/)
